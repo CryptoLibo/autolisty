@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { requireOwnerApi } from "@/lib/auth/owner"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { getAutomationSource, uploadAutomationSource } from "@/lib/r2/automationSources"
+import { getProductionProductContract } from "@/lib/automation/productContracts"
+import { isBundleProduct } from "@/lib/products"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -45,6 +47,31 @@ async function resizePreview(bytes: Uint8Array, width: number) {
   }
 }
 
+/**
+ * Sets (Nursery Bundles): las fuentes A, B y C una al lado de otra, para ver el
+ * set completo al aprobarlo. null si falta alguna (ya producido: se usa el mockup).
+ */
+async function composeBundlePreview(files: ReturnType<AutomationRepository["listJobFiles"]>, slotKeys: readonly string[], width: number) {
+  const sources = slotKeys.map((slotKey) => files.find((file) => file.slotKey === slotKey && file.r2Key && file.status !== "DELETED"))
+  if (sources.some((file) => !file)) return null
+  const sharp = (await import("sharp")).default
+  const gap = Math.max(8, Math.round(width * 0.012))
+  const tileWidth = Math.floor((width - gap * (sources.length + 1)) / sources.length)
+  const tileHeight = Math.round(tileWidth * 1.25)
+  const tiles = await Promise.all(sources.map(async (file) => {
+    const object = await getAutomationSource(file!.r2Key!)
+    if (!object.Body) throw new Error("Source design is empty.")
+    const bytes = await object.Body.transformToByteArray()
+    return sharp(bytes).resize({ width: tileWidth, height: tileHeight, fit: "cover" }).toBuffer()
+  }))
+  return sharp({
+    create: { width, height: tileHeight + gap * 2, channels: 3, background: { r: 20, g: 20, b: 22 } },
+  })
+    .composite(tiles.map((input, index) => ({ input, left: gap + index * (tileWidth + gap), top: gap })))
+    .webp({ quality: 84 })
+    .toBuffer()
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ jobId: string }> }
@@ -61,6 +88,26 @@ export async function GET(
   }
   const repository = new AutomationRepository()
   const files = repository.listJobFiles(jobId)
+  const job = repository.getJob(jobId)
+  if (job && isBundleProduct(job.productType)) {
+    try {
+      const width = PREVIEW_WIDTHS.has(requestedWidth) ? requestedWidth : 2400
+      const composite = await composeBundlePreview(files, getProductionProductContract(job.productType).source.slotKeys, width)
+      if (composite) {
+        if (STORED_WIDTHS.has(requestedWidth)) {
+          await uploadAutomationSource({
+            key: thumbnailKey(jobId, requestedWidth),
+            body: composite,
+            contentType: "image/webp",
+            sha256: "thumbnail",
+          }).catch((error) => console.error("Could not store thumbnail:", error))
+        }
+        return webpResponse(composite, 3600)
+      }
+    } catch (error) {
+      console.error("Bundle preview unavailable:", error)
+    }
+  }
   const original = files.find((file) => file.slotKey === "source:primary")
   // Cuando Automaty termina, el original se borra: la miniatura pasa a ser el primer mockup.
   const source = original?.r2Key && original.status !== "DELETED"

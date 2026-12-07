@@ -1,4 +1,4 @@
-import { PRODUCT_OPTIONS, type ProductType } from "../products"
+import { isBundleProduct, PRODUCT_OPTIONS, type ProductType } from "../products"
 import { getProductionProductContract } from "./productContracts"
 
 // Contrato del paquete que Claude envía con cada diseño (POST /api/claude/designs).
@@ -40,12 +40,18 @@ export type DesignBrief = {
     aspectRatio: string | null
   }
   researchSource: string | null
+  // Sets (Nursery Bundles): color de fondo común (#RRGGBB) que Autobuildy ajusta
+  // tras el upscale. null = cada diseño con su fondo.
+  sharedBackground?: string | null
 }
 
 export type DesignSubmission = {
   productType: ProductType
   prompt: string
+  // Diseño único o el primero del set (A).
   imageUrl: URL
+  // Todas las imágenes en orden (A, B, C en un set; una sola en los individuales).
+  imageUrls: URL[]
   brief: DesignBrief
 }
 
@@ -107,14 +113,48 @@ export function parseDesignSubmission(body: unknown): DesignSubmission {
 
   const prompt = text(input.prompt, "prompt", 4000, true)!
 
-  let imageUrl: URL
-  try {
-    imageUrl = new URL(text(input.imageUrl, "imageUrl", 2000, true)!)
-  } catch {
-    throw new DesignSubmissionError('"imageUrl" must be a valid URL.')
+  const parseImageUrl = (value: unknown, field: string) => {
+    let url: URL
+    try {
+      url = new URL(text(value, field, 2000, true)!)
+    } catch {
+      throw new DesignSubmissionError(`"${field}" must be a valid URL.`)
+    }
+    if (!isAllowedDesignImageUrl(url)) {
+      throw new DesignSubmissionError(`"${field}" must be an https URL on kittl.com.`)
+    }
+    return url
   }
-  if (!isAllowedDesignImageUrl(imageUrl)) {
-    throw new DesignSubmissionError('"imageUrl" must be an https URL on kittl.com.')
+
+  const bundleSize = getProductionProductContract(productType as ProductType).source.maxFiles
+  let imageUrls: URL[]
+  if (isBundleProduct(productType as ProductType)) {
+    const raw = input.imageUrls
+    if (!Array.isArray(raw) || raw.length !== bundleSize) {
+      throw new DesignSubmissionError(`"imageUrls" must list exactly ${bundleSize} Kittl images in order (A, B, C).`)
+    }
+    imageUrls = raw.map((value, index) => parseImageUrl(value, `imageUrls[${index}]`))
+    if (new Set(imageUrls.map((url) => url.toString())).size !== imageUrls.length) {
+      throw new DesignSubmissionError('"imageUrls" must be different images.')
+    }
+  } else {
+    if (input.imageUrls !== undefined) {
+      throw new DesignSubmissionError('"imageUrls" is only for bundle products; use "imageUrl".')
+    }
+    imageUrls = [parseImageUrl(input.imageUrl, "imageUrl")]
+  }
+  const imageUrl = imageUrls[0]
+
+  let sharedBackground: string | null = null
+  if (input.sharedBackground !== undefined && input.sharedBackground !== null && input.sharedBackground !== "") {
+    if (!isBundleProduct(productType as ProductType)) {
+      throw new DesignSubmissionError('"sharedBackground" is only for bundle products.')
+    }
+    const color = text(input.sharedBackground, "sharedBackground", 7, true)!
+    if (!/^#[0-9a-f]{6}$/i.test(color)) {
+      throw new DesignSubmissionError('"sharedBackground" must be a hex color like "#F7F0E3".')
+    }
+    sharedBackground = color.toUpperCase()
   }
 
   const secondaryRaw = input.secondaryKeywords ?? []
@@ -163,6 +203,7 @@ export function parseDesignSubmission(body: unknown): DesignSubmission {
     productType: productType as ProductType,
     prompt,
     imageUrl,
+    imageUrls,
     brief: {
       primaryKeyword: input.primaryKeyword == null ? null : keywordMetric(input.primaryKeyword, "primaryKeyword"),
       secondaryKeywords: secondaryRaw.map((item, index) => keywordMetric(item, `secondaryKeywords[${index}]`)),
@@ -177,6 +218,7 @@ export function parseDesignSubmission(body: unknown): DesignSubmission {
         aspectRatio: text(kittl.aspectRatio, "kittl.aspectRatio", 20),
       },
       researchSource: text(input.researchSource, "researchSource", 60),
+      ...(isBundleProduct(productType as ProductType) ? { sharedBackground } : {}),
     },
   }
 }

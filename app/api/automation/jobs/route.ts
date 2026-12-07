@@ -100,6 +100,12 @@ export async function POST(request: Request) {
     if (!PRODUCT_TYPES.has(productType)) {
       return NextResponse.json({ error: "Select a valid product type." }, { status: 400 })
     }
+    if (getProductionProductContract(productType).source.minFiles > 1) {
+      return NextResponse.json(
+        { error: "Sets (Nursery Bundles) enter only through Claude's design submission, with their 3 images." },
+        { status: 400 }
+      )
+    }
     if (!sourcePrompt) {
       return NextResponse.json({ error: "The design prompt is required." }, { status: 400 })
     }

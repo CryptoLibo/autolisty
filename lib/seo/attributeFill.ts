@@ -12,7 +12,7 @@ const norm = (value: string) => value.trim().toLowerCase()
 
 /** Room: al menos 4 salas (o el máximo que permita Etsy), completando con las más coherentes del producto. */
 export function fillRoomOptions<T extends Option>(selected: T[], options: T[], maxValues: number, productType: string): T[] {
-  const nursery = productType === "nursery_wall_art"
+  const nursery = productType === "nursery_wall_art" || productType === "nursery_bundle"
   const kept = nursery ? selected.filter((option) => !NOT_FOR_NURSERY.has(norm(option.name))) : [...selected]
   const target = Math.min(ROOM_MINIMUM, maxValues, options.length)
   const priority = nursery ? NURSERY_ROOMS : GENERAL_ROOMS

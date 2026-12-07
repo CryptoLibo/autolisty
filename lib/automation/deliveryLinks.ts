@@ -4,7 +4,8 @@ import { getPrimaryShop } from "../etsy/listings"
 import { syncDraftFile } from "../etsy/draftSync"
 import { getFreshToken } from "../integrations/tokenSession"
 import { getProductOption } from "../products"
-import { generateDeliveryPdf } from "../r2/generateDeliveryPdf"
+import { generateDeliveryPdf, loadDeliveryPdfAssets } from "../r2/generateDeliveryPdf"
+import { readR2Object } from "../r2/readObject"
 import { uploadDeliveryPdf } from "../r2/uploadDeliveryPdf"
 import { AutomationRepository } from "./repository"
 
@@ -20,7 +21,8 @@ export async function regenerateDeliveryPdfs() {
   const results: Array<{ productCode: string; ok: boolean; error?: string }> = []
   for (const job of jobs) {
     try {
-      const bytes = await generateDeliveryPdf(job.productType, job.productCode)
+      const assets = await loadDeliveryPdfAssets(job.productType, job.productCode, readR2Object)
+      const bytes = await generateDeliveryPdf(job.productType, job.productCode, assets)
       const upload = await uploadDeliveryPdf({ fileBuffer: Buffer.from(bytes), filename: `${job.productCode}.pdf` })
       await syncDraftFile(
         { token, shopId, listingId: String(job.etsyDraftId) },

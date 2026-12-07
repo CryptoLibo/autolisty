@@ -1,6 +1,8 @@
 // Worker de Cloudflare para download.autolisty.com
 //
 // Sirve los entregables de cada listing desde R2.
+// Rutas: /artwork/<código>, /instructions/<código>, /printable/<proporción>/<código>,
+//        /bundle/<1|2|3>/<código> (ZIP de un diseño de un set).
 // - Códigos con marca deliverables/<código>/.signed (todos los de Automation y los
 //   PDF regenerados): SOLO con la firma correcta (?k=...). La firma es
 //   HMAC-SHA256 del código con DOWNLOAD_LINK_SECRET (el mismo valor que en el
@@ -26,6 +28,13 @@ const PRINTABLE_FILES = {
   "5-4": "ratio-5-4",
   "14-11": "ratio-14-11",
   "7-5-iso": "ratio-7-5-iso",
+}
+
+// Nursery Bundles: /bundle/<1|2|3>/<código> → ZIP con los 5 tamaños de ese diseño.
+const BUNDLE_FILES = {
+  "1": "Nursery-Print-1.zip",
+  "2": "Nursery-Print-2.zip",
+  "3": "Nursery-Print-3.zip",
 }
 
 function base64url(bytes) {
@@ -96,7 +105,7 @@ export default {
     const url = new URL(request.url)
     const parts = url.pathname.split("/").filter(Boolean)
     const kind = parts[0]
-    const code = kind === "printable" ? parts[2] : parts[1]
+    const code = kind === "printable" || kind === "bundle" ? parts[2] : parts[1]
 
     if (!code || !CODE_PATTERN.test(code)) {
       return new Response("Invalid request", { status: 400 })
@@ -117,6 +126,10 @@ export default {
       const base = PRINTABLE_FILES[parts[1]]
       if (!base) return new Response("Invalid printable ratio", { status: 400 })
       found = await findFirst(env, candidatesFor(base, code))
+    } else if (kind === "bundle") {
+      const filename = BUNDLE_FILES[parts[1]]
+      if (!filename) return new Response("Invalid design number", { status: 400 })
+      found = await findFirst(env, [`deliverables/${code}/${filename}`])
     } else {
       return new Response("Invalid request", { status: 400 })
     }

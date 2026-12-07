@@ -686,16 +686,18 @@ export class AutomationRepository {
       contentType: string
       byteSize: number
       sha256: string
-    }
+    },
+    slotKey = "source:primary"
   ) {
     if (!this.getJob(jobId)) throw new Error(`Automation job not found: ${jobId}`)
+    if (!/^source:[a-z]+$/.test(slotKey)) throw new Error(`Invalid source slot: ${slotKey}`)
 
     const now = new Date().toISOString()
     this.database.prepare(`
       INSERT INTO automation_job_files (
         id, job_id, slot_key, role, position, relative_path, r2_key,
         content_type, byte_size, sha256, status, uploaded_at, created_at, updated_at
-      ) VALUES (?, ?, 'source:primary', 'TEMPORARY_SOURCE', 0, ?, ?, ?, ?, ?, 'UPLOADED', ?, ?, ?)
+      ) VALUES (?, ?, ?, 'TEMPORARY_SOURCE', 0, ?, ?, ?, ?, ?, 'UPLOADED', ?, ?, ?)
       ON CONFLICT(job_id, slot_key) DO UPDATE SET
         relative_path = excluded.relative_path,
         r2_key = excluded.r2_key,
@@ -711,6 +713,7 @@ export class AutomationRepository {
     `).run(
       crypto.randomUUID(),
       jobId,
+      slotKey,
       input.relativePath,
       input.r2Key,
       input.contentType,
@@ -721,7 +724,7 @@ export class AutomationRepository {
       now
     )
 
-    return this.listJobFiles(jobId).find((file) => file.slotKey === "source:primary")!
+    return this.listJobFiles(jobId).find((file) => file.slotKey === slotKey)!
   }
 
   registerOutputUpload(
@@ -778,29 +781,34 @@ export class AutomationRepository {
     return this.listJobFiles(jobId).find((file) => file.slotKey === slotKey)!
   }
 
-  verifyTemporarySource(jobId: string) {
+  verifyTemporarySource(jobId: string, slotKey = "source:primary") {
     const now = new Date().toISOString()
     const result = this.database.prepare(`
       UPDATE automation_job_files
       SET status = 'VERIFIED', verified_at = ?, updated_at = ?
-      WHERE job_id = ? AND slot_key = 'source:primary' AND status = 'UPLOADED'
-    `).run(now, now, jobId)
+      WHERE job_id = ? AND slot_key = ? AND status = 'UPLOADED'
+    `).run(now, now, jobId, slotKey)
     if (result.changes !== 1) throw new Error("Temporary source is not ready for verification.")
   }
 
   /** Copia permanente de la imagen original (fuente de Kittl) del listing. */
-  registerArchivedOriginal(jobId: string, input: { relativePath: string; r2Key: string; contentType: string | null; byteSize: number | null; sha256: string | null }) {
+  registerArchivedOriginal(
+    jobId: string,
+    input: { relativePath: string; r2Key: string; contentType: string | null; byteSize: number | null; sha256: string | null },
+    slotKey = "original:primary"
+  ) {
+    if (!/^original:[a-z]+$/.test(slotKey)) throw new Error(`Invalid original slot: ${slotKey}`)
     const now = new Date().toISOString()
     this.database.prepare(`
       INSERT INTO automation_job_files (
         id, job_id, slot_key, role, position, relative_path, r2_key,
         content_type, byte_size, sha256, status, uploaded_at, verified_at, created_at, updated_at
-      ) VALUES (?, ?, 'original:primary', 'ORIGINAL', NULL, ?, ?, ?, ?, ?, 'VERIFIED', ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, 'ORIGINAL', NULL, ?, ?, ?, ?, ?, 'VERIFIED', ?, ?, ?, ?)
       ON CONFLICT(job_id, slot_key) DO UPDATE SET
         relative_path = excluded.relative_path, r2_key = excluded.r2_key, content_type = excluded.content_type,
         byte_size = excluded.byte_size, sha256 = excluded.sha256, status = 'VERIFIED',
         verified_at = excluded.verified_at, deleted_at = NULL, updated_at = excluded.updated_at
-    `).run(crypto.randomUUID(), jobId, input.relativePath, input.r2Key, input.contentType, input.byteSize, input.sha256, now, now, now, now)
+    `).run(crypto.randomUUID(), jobId, slotKey, input.relativePath, input.r2Key, input.contentType, input.byteSize, input.sha256, now, now, now, now)
   }
 
   /** Marca como borrados todos los archivos del trabajo (tras borrarlos de R2). */
@@ -813,13 +821,13 @@ export class AutomationRepository {
     `).run(now, now, jobId)
   }
 
-  markTemporarySourceDeleted(jobId: string) {
+  markTemporarySourceDeleted(jobId: string, slotKey = "source:primary") {
     const now = new Date().toISOString()
     const result = this.database.prepare(`
       UPDATE automation_job_files
       SET status = 'DELETED', r2_key = NULL, deleted_at = ?, updated_at = ?
-      WHERE job_id = ? AND slot_key = 'source:primary' AND status IN ('UPLOADED', 'VERIFIED')
-    `).run(now, now, jobId)
+      WHERE job_id = ? AND slot_key = ? AND status IN ('UPLOADED', 'VERIFIED')
+    `).run(now, now, jobId, slotKey)
     if (result.changes !== 1) throw new Error("Temporary source is not available for deletion.")
   }
 

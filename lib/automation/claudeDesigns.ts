@@ -10,6 +10,9 @@ import {
   sniffImageMimeType,
 } from "./designIntake"
 import { AutomationRepository } from "./repository"
+import { getProductionProductContract, sourceSlotLetter } from "./productContracts"
+import { isBundleProduct } from "../products"
+import sharp from "sharp"
 import { submissionWarnings } from "./designIntake"
 import { ReviewReportStore } from "./reviewReports"
 import { AUTOMATION_JOB_STATUSES, type AutomationJob, type AutomationJobStatus } from "./types"
@@ -99,47 +102,79 @@ export function listClaudeDesigns(options: ListDesignsOptions = {}) {
 
 export type ListDesignsOptions = { status?: string | null; limit?: number; offset?: number; since?: string | null; detail?: "summary" | "full" }
 
-// Descarga la imagen de Kittl, la guarda en R2 y deja el job en PENDING_APPROVAL.
+/** Sets: cada diseño debe ser 4:5 (el objeto inteligente de los mockups) y de buen tamaño. */
+async function assertBundleDesignShape(source: Buffer, letter: string) {
+  const { width, height } = await sharp(source).metadata()
+  if (!width || !height) throw new DesignSubmissionError(`Design ${letter}: could not read the image size.`)
+  if (Math.abs(width / height - 0.8) > 0.02) {
+    throw new DesignSubmissionError(`Design ${letter} is ${width} x ${height} px; bundle designs must be 4:5 (portrait).`)
+  }
+  if (width < 1500) {
+    throw new DesignSubmissionError(`Design ${letter} is only ${width} px wide; generate it at 4K (Nano Banana 2.1 4K).`)
+  }
+}
+
+// Descarga la(s) imagen(es) de Kittl, las guarda en R2 y deja el job en PENDING_APPROVAL.
+// Un set (Nursery Bundles) trae 3 imágenes: A → source:primary, B → source:b, C → source:c.
 export async function submitClaudeDesign(body: unknown, options: { replacesJobId?: string } = {}) {
   const submission = parseDesignSubmission(body)
-  const source = await downloadDesign(submission.imageUrl)
-  const contentType = assertSourceAcceptedForProduct(submission.productType, sniffImageMimeType(source))
-  assertPngDesignReady(submission.productType, source)
-  const sha256 = crypto.createHash("sha256").update(source).digest("hex")
+  const slotKeys = getProductionProductContract(submission.productType).source.slotKeys
+  const sources: Array<{ slotKey: string; body: Buffer; contentType: string; sha256: string }> = []
+  for (const [index, url] of submission.imageUrls.entries()) {
+    const body = await downloadDesign(url)
+    const contentType = assertSourceAcceptedForProduct(submission.productType, sniffImageMimeType(body))
+    assertPngDesignReady(submission.productType, body)
+    if (isBundleProduct(submission.productType)) await assertBundleDesignShape(body, sourceSlotLetter(slotKeys[index]))
+    sources.push({
+      slotKey: slotKeys[index],
+      body,
+      contentType,
+      sha256: crypto.createHash("sha256").update(body).digest("hex"),
+    })
+  }
 
   const repository = new AutomationRepository()
   // Misma imagen ya enviada (p. ej. un reintento tras un corte): se devuelve la existente.
-  const existing = repository.findActiveJobBySourceHash(sha256, options.replacesJobId ?? null)
+  const existing = repository.findActiveJobBySourceHash(sources[0].sha256, options.replacesJobId ?? null)
   if (existing) return { ...toClaudeDesignView(existing), duplicate: true as const }
 
   const job = repository.createJob({
     productType: submission.productType,
     sourcePrompt: submission.prompt,
     origin: "claude",
-    briefJson: JSON.stringify({ ...submission.brief, imageUrl: submission.imageUrl.toString() }),
+    briefJson: JSON.stringify({
+      ...submission.brief,
+      imageUrl: submission.imageUrl.toString(),
+      ...(submission.imageUrls.length > 1 ? { imageUrls: submission.imageUrls.map((url) => url.toString()) } : {}),
+    }),
   })
 
-  let uploadedKey: string | null = null
+  const uploadedKeys: string[] = []
   try {
-    const extension = EXTENSIONS[contentType]
-    uploadedKey = `production-staging/${job.productCode}/source/Design.${extension}`
-    await uploadAutomationSource({ key: uploadedKey, body: source, contentType, sha256 })
-    repository.registerTemporarySource(job.id, {
-      relativePath: `Source/Design.${extension}`,
-      r2Key: uploadedKey,
-      contentType,
-      byteSize: source.length,
-      sha256,
-    })
-    repository.transitionJob(job.id, "SOURCE_READY", { message: "Source received from Claude and stored." })
+    for (const source of sources) {
+      const extension = EXTENSIONS[source.contentType]
+      // Individuales: Source/Design.<ext> (como siempre). Sets: Source/Design-A.<ext>...
+      const name = sources.length > 1 ? `Design-${sourceSlotLetter(source.slotKey)}.${extension}` : `Design.${extension}`
+      const key = `production-staging/${job.productCode}/source/${name}`
+      await uploadAutomationSource({ key, body: source.body, contentType: source.contentType, sha256: source.sha256 })
+      uploadedKeys.push(key)
+      repository.registerTemporarySource(job.id, {
+        relativePath: `Source/${name}`,
+        r2Key: key,
+        contentType: source.contentType,
+        byteSize: source.body.length,
+        sha256: source.sha256,
+      }, source.slotKey)
+    }
+    repository.transitionJob(job.id, "SOURCE_READY", { message: `Source received from Claude and stored (${sources.length} image${sources.length > 1 ? "s" : ""}).` })
     const pending = repository.transitionJob(job.id, "PENDING_APPROVAL", {
       message: "Design submitted by Claude; waiting for owner approval.",
     })
     const warnings = submissionWarnings(submission.brief)
     return { ...toClaudeDesignView(pending), ...(warnings.length ? { warnings } : {}) }
   } catch (error) {
-    if (uploadedKey) {
-      await deleteAutomationSource(uploadedKey).catch((cleanupError) =>
+    for (const key of uploadedKeys) {
+      await deleteAutomationSource(key).catch((cleanupError) =>
         console.error("Failed to clean Claude design source after intake error:", cleanupError)
       )
     }
@@ -174,9 +209,10 @@ export async function discardJob(jobId: string, reason: string) {
     throw new DesignSubmissionError("This listing is already published on Etsy; its files cannot be deleted from here.")
   }
   const canceled = repository.cancelQueuedJob(jobId, reason)
-  const source = repository.listJobFiles(jobId).find((file) => file.slotKey === "source:primary")
-  if (source?.r2Key && source.status !== "DELETED") {
-    await deleteAutomationSource(source.r2Key).catch((error) => console.error("Failed to delete source:", error))
+  for (const source of repository.listJobFiles(jobId).filter((file) => file.slotKey.startsWith("source:"))) {
+    if (source.r2Key && source.status !== "DELETED") {
+      await deleteAutomationSource(source.r2Key).catch((error) => console.error("Failed to delete source:", error))
+    }
   }
   await deleteListingAssets(job.productCode)
   repository.markAllFilesDeleted(jobId)
@@ -199,11 +235,13 @@ export async function restartClaudeDesignJob(jobId: string) {
   }
   const brief = job.briefJson ? JSON.parse(job.briefJson) as Record<string, unknown> & { kittl?: Record<string, unknown> } : null
   if (!brief?.imageUrl) throw new DesignSubmissionError("This design has no original Kittl image to start again from.")
+  const bundle = isBundleProduct(job.productType)
+  if (bundle && !Array.isArray(brief.imageUrls)) throw new DesignSubmissionError("This set has no original Kittl images to start again from.")
 
   const restarted = await submitClaudeDesign({
     productType: job.productType,
     prompt: job.sourcePrompt,
-    imageUrl: brief.imageUrl,
+    ...(bundle ? { imageUrls: brief.imageUrls, sharedBackground: brief.sharedBackground ?? undefined } : { imageUrl: brief.imageUrl }),
     primaryKeyword: brief.primaryKeyword ?? undefined,
     secondaryKeywords: brief.secondaryKeywords ?? undefined,
     collection: brief.collection ?? undefined,

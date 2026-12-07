@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { requireOwnerApi } from "@/lib/auth/owner"
-import { generateDeliveryPdf } from "@/lib/r2/generateDeliveryPdf"
+import { generateDeliveryPdf, loadDeliveryPdfAssets } from "@/lib/r2/generateDeliveryPdf"
+import { readR2Object } from "@/lib/r2/readObject"
 import { uploadDeliveryPdf } from "@/lib/r2/uploadDeliveryPdf"
 import { normalizeProductType } from "@/lib/products"
 
@@ -14,7 +15,11 @@ export async function POST(req: Request) {
   }
   const productType = normalizeProductType(rawProductType)
 
-  const pdfBytes = await generateDeliveryPdf(productType, listingId)
+  if (!/^[A-Za-z0-9_-]{3,64}$/.test(String(listingId || ""))) {
+    return NextResponse.json({ error: "Invalid listing code." }, { status: 400 })
+  }
+  const assets = await loadDeliveryPdfAssets(productType, listingId, readR2Object)
+  const pdfBytes = await generateDeliveryPdf(productType, listingId, assets)
 
   const upload = await uploadDeliveryPdf({
     fileBuffer: Buffer.from(pdfBytes),

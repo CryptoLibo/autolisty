@@ -28,11 +28,11 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
   try {
     const job = repository.reviewJob(jobId, decision, note)
     if (decision === "reject") {
-      const source = repository.listJobFiles(jobId).find((file) => file.slotKey === "source:primary")
-      if (source?.r2Key && !source.deletedAt) {
+      for (const source of repository.listJobFiles(jobId).filter((file) => file.slotKey.startsWith("source:"))) {
+        if (!source.r2Key || source.deletedAt) continue
         try {
           await deleteAutomationSource(source.r2Key)
-          repository.markTemporarySourceDeleted(jobId)
+          repository.markTemporarySourceDeleted(jobId, source.slotKey)
         } catch (error) {
           console.error("Failed to delete rejected design source:", error)
         }

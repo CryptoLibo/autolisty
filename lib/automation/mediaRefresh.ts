@@ -13,7 +13,7 @@ import { getAutomationDatabase } from "./db/database"
 import { getProductionProductContract } from "./productContracts"
 import type { AutomationRepository } from "./repository"
 import type { AutomationJob } from "./types"
-import { getProductOption, type ProductType } from "../products"
+import { getProductOption, isBundleProduct, type ProductType } from "../products"
 import type { EtsyTokenPayload } from "../etsy/auth"
 
 export type MediaRefreshScope = "images_video" | "video"
@@ -110,7 +110,9 @@ export function refreshR2Key(productCode: string, refreshId: string, relativePat
 /** Dónde se guarda la imagen original de Kittl: carpeta privada del listing. */
 export function originalArchiveKey(productCode: string, relativePath: string) {
   const extension = (relativePath.match(/\.[a-z0-9]+$/i)?.[0] || ".png").toLowerCase()
-  return `deliverables/${productCode}/original${extension}`
+  // Sets: Source/Design-A.png → original-a.png (una por diseño); individuales: original.png.
+  const letter = relativePath.match(/Design-([A-Z])\.[a-z0-9]+$/i)?.[1]?.toLowerCase()
+  return `deliverables/${productCode}/original${letter ? `-${letter}` : ""}${extension}`
 }
 
 /**
@@ -129,6 +131,8 @@ export function refreshSourceSlot(productType: ProductType) {
     horizontal_wall_art: "deliverable:ratio_3_2",
     frame_tv_art: "deliverable:design",
     png_designs: "deliverable:design",
+    // Sets: no se regeneran desde aquí (necesitan las 3 fuentes); ver requestMediaRefresh.
+    nursery_bundle: "original:primary",
   }
   return preferred[productType]
 }
@@ -370,6 +374,10 @@ export function requestMediaRefresh(
   if (productTypes) jobs = jobs.filter((job) => productTypes.has(job.productType))
   const results = []
   for (const job of jobs) {
+    if (isBundleProduct(job.productType)) {
+      results.push({ productCode: job.productCode, queued: false, reason: "media refresh is not available for bundles yet" })
+      continue
+    }
     if (!job.etsyDraftId || !["COMPLETED", "PINTEREST_PUBLISHING", "ETSY_ACTIVE", "WAITING_ETSY_REVIEW"].includes(job.status)) {
       results.push({ productCode: job.productCode, queued: false, reason: `status ${job.status}` })
       continue

@@ -6,6 +6,7 @@ import { AutomationRepository } from "@/lib/automation/repository"
 import { validateAutomationOutputFiles } from "@/lib/automation/outputFiles"
 import { archiveAutomationSource, deleteAutomationSource } from "@/lib/r2/automationSources"
 import { originalArchiveKey } from "@/lib/automation/mediaRefresh"
+import { originalSlotFor } from "@/lib/automation/productContracts"
 import type { AutomationJobStatus } from "@/lib/automation/types"
 
 export const runtime = "nodejs"
@@ -45,19 +46,19 @@ export async function PATCH(
   }
 
   try {
+    // Fuentes del trabajo: una en los individuales, A/B/C en un set.
+    const sources = () => repository.listJobFiles(jobId).filter((file) => file.slotKey.startsWith("source:"))
+
     if (nextStatus === "LOCAL_BUILDING") {
-      const source = repository
-        .listJobFiles(jobId)
-        .find((file) => file.slotKey === "source:primary")
-      if (source?.status === "UPLOADED") repository.verifyTemporarySource(jobId)
+      for (const source of sources()) {
+        if (source.status === "UPLOADED") repository.verifyTemporarySource(jobId, source.slotKey)
+      }
     }
 
     if (nextStatus === "LOCAL_COMPLETE") {
       validateAutomationOutputFiles(current.productType, repository.listJobFiles(jobId))
-      const source = repository
-        .listJobFiles(jobId)
-        .find((file) => file.slotKey === "source:primary")
-      if (source?.r2Key && source.status !== "DELETED") {
+      for (const source of sources()) {
+        if (!source.r2Key || source.status === "DELETED") continue
         // La original de Kittl se conserva (privada) antes de borrar la copia temporal.
         let archived = false
         try {
@@ -69,7 +70,7 @@ export async function PATCH(
             contentType: source.contentType,
             byteSize: source.byteSize,
             sha256: source.sha256,
-          })
+          }, originalSlotFor(source.slotKey))
           archived = true
         } catch (error) {
           console.error("Unable to archive the original source:", error)
@@ -77,7 +78,7 @@ export async function PATCH(
         }
         if (archived) {
           await deleteAutomationSource(source.r2Key)
-          repository.markTemporarySourceDeleted(jobId)
+          repository.markTemporarySourceDeleted(jobId, source.slotKey)
         }
       }
     }

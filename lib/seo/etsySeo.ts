@@ -52,6 +52,8 @@ type ProductConfig = {
     title_suffix?: string
     comma_after_product_term?: boolean
     title_format?: string
+    // Sets: número de piezas para «Set of N» (print_set_commas).
+    set_size?: number
     keyword_fallback_phrases?: string[]
   }
   description_rules?: {
@@ -581,10 +583,18 @@ function buildPrintableWallArtTitle(
     3
   ) || "Nature Decor"
 
+  // Sets (Nursery Bundles): "[tema] Prints, Set of N [estilo] Wall Art, [decor] Decor".
+  const isSet = productConfig.normalization_rules?.title_format === "print_set_commas"
+  const setSize = Number(productConfig.normalization_rules?.set_size) || 3
+  const printNoun = isSet ? "Prints" : "Print"
+  const setPhrase = isSet ? `Set of ${setSize} ` : ""
+  const SET_LABEL_ROOTS = ["set", "of", "bundle", "three", "trio", String(setSize)]
+
   const removeTitleLabelWords = (words: string[]) =>
     words.filter((word) => {
       const root = wordRoot(word)
-      return !["print", "wall", "art", "decor", "digital", "download", "printable", "instant"].includes(root)
+      if (isSet && SET_LABEL_ROOTS.includes(root)) return false
+      return !["print", "prints", "wall", "art", "decor", "digital", "download", "printable", "instant"].includes(root)
     })
 
   let subjectWords = removeTitleLabelWords(subject.split(/\s+/).filter(Boolean))
@@ -609,7 +619,7 @@ function buildPrintableWallArtTitle(
   }
 
   const buildCandidate = () =>
-    `${subjectWords.join(" ")} Print, ${styleWords.join(" ")} Wall Art, ${decorWords.join(" ")} Decor | (${suffix})`
+    `${subjectWords.join(" ")} ${printNoun}, ${setPhrase}${styleWords.join(" ")} Wall Art, ${decorWords.join(" ")} Decor | (${suffix})`
       .replace(/\s+/g, " ")
       .replace(/\s+,/g, ",")
       .trim()
@@ -626,10 +636,20 @@ function buildPrintableWallArtTitle(
     normalized = buildCandidate()
   }
 
+  // Sets (antes de recortar el tema): «Set of 3» ocupa 3 palabras; el estilo y el decor pueden quedar en una palabra.
+  while (isSet && countWords(normalized) > maxWords && decorWords.length > 1) {
+    decorWords = decorWords.slice(0, -1)
+    normalized = buildCandidate()
+  }
+  while (isSet && countWords(normalized) > maxWords && styleWords.length > 1) {
+    styleWords = styleWords.slice(0, -1)
+    normalized = buildCandidate()
+  }
   while (countWords(normalized) > maxWords && subjectWords.length > 2) {
     subjectWords = subjectWords.slice(0, -1)
     normalized = buildCandidate()
   }
+
 
   const expansionPool = [
     firstSearchPhrase([secondary], 2),
@@ -641,7 +661,7 @@ function buildPrintableWallArtTitle(
     const extra = expansionPool.shift()
     if (!extra) continue
     const nextDecorWords = uniquePhrases([...decorWords, ...extra.split(/\s+/)]).slice(0, 3)
-    const candidate = `${subjectWords.join(" ")} Print, ${styleWords.join(" ")} Wall Art, ${nextDecorWords.join(" ")} Decor | (${suffix})`
+    const candidate = `${subjectWords.join(" ")} ${printNoun}, ${setPhrase}${styleWords.join(" ")} Wall Art, ${nextDecorWords.join(" ")} Decor | (${suffix})`
       .replace(/\s+/g, " ")
       .replace(/\s+,/g, ",")
       .trim()
@@ -740,7 +760,10 @@ function normalizeTitle(
     )
   }
 
-  if (productConfig.normalization_rules?.title_format === "print_wall_art_commas") {
+  if (
+    productConfig.normalization_rules?.title_format === "print_wall_art_commas" ||
+    productConfig.normalization_rules?.title_format === "print_set_commas"
+  ) {
     return buildPrintableWallArtTitle(
       rawTitle,
       components,
@@ -1846,6 +1869,9 @@ PRODUCT-SPECIFIC SEO INTENT
 - For horizontal_wall_art, treat the product as standard wall art for SEO. Do not mention horizontal, wide, orientation, ratio, dimensions, or landscape as a product orientation in the title, tags, or description keywords. Use landscape only when the artwork is genuinely a landscape scene.
 - For nursery_wall_art, keep the same wall art title structure, but make the buyer intent nursery-specific. Include nursery, baby room, kids room, or playroom intent naturally once in the title, preferably in the decor phrase, and avoid repeating nursery/baby/kids roots across the title.
 - For nursery_wall_art, tags and description keywords should acknowledge the nursery niche without becoming repetitive. Use nursery intent as one part of the SEO mix, then keep the rest focused on subject, style, mood, color, and decor context.
+- For nursery_bundle, the product is a SET OF 3 different nursery prints sold together (3 designs, each in 5 sizes). The design image shows the 3 designs side by side; describe the set as a whole: its shared theme, subjects, palette and style. Never describe it as a single print.
+- For nursery_bundle, title_components.search_core must name the shared theme or the main subjects of the set (for example "Woodland Animal", "Hot Air Balloon", "Safari Animals"), title_components.style_phrase the shared art style (watercolor, boho, pastel, vintage...), and title_components.decor_phrase the nursery or kids-room intent. The title is built as "[theme] Prints, Set of 3 [style] Wall Art, [decor] Decor | (Digital Download)"; do not add "set", "3", "trio" or "bundle" to the components.
+- For nursery_bundle, include set intent in tags and description keywords: at most 2-3 tags such as "set of 3 prints", "nursery print set", "nursery wall art set", "gallery wall set", "printable nursery set"; the rest of the tags cover the theme, subjects, style, palette and nursery/baby/kids room intent without repeating roots.
 - For png_designs, treat the uploaded transparent graphic as a reusable design for finished physical products, not as wall art and not as a T-shirt-only product. However, when one intended product forms a strong real buyer query, it may lead the title, for example "Halloween Nurse Shirt PNG".
 - For png_designs, identify visible text accurately, but treat it as supporting information rather than the primary title strategy.
 - For png_designs, lead with the strongest realistic buyer query, followed by PNG. Build that query from the most commercially important combination of niche, season, audience, subject, and intended finished product. Do not mechanically lead with the largest object in the image.
@@ -1871,6 +1897,7 @@ DESCRIPTION KEYWORDS STRATEGY
 - These phrases must strengthen the existing description template.
 - KEYWORD_1 must be the strongest Etsy search phrase for this listing, even if it is long-tail, but it must not include format/product terms already provided by the template such as "print", "wall art", "printable", "digital download", or "instant download". It heads the description, so it must name what the artwork shows ("Vintage Christmas Sleigh", "Old World Santa") and still make sense on its own: never the leftover of a keyword after removing those terms ("christmas wall art for tv" must not become "Christmas Tv").
 - For nursery_wall_art, KEYWORD_1 should usually carry the strongest nursery-relevant buyer intent while still avoiding repeated product terms from the template.
+- For nursery_bundle, KEYWORD_1 must carry the set intent plus the theme (for example "woodland nursery print set"), and the other keywords describe the set's subjects, style and nursery intent. Never write a keyword in singular "print" form that implies one artwork.
 - For png_designs, KEYWORD_1 must be the strongest niche, phrase, subject, profession, season, or audience search phrase. Do not waste a keyword slot on generic format terms such as PNG, digital download, instant download, printable file, or sublimation file.
 - Each keyword must have a distinct role and should not feel generic or repetitive.
 - Keywords must fit the template naturally. Each one is inserted verbatim into a sentence of the description template, e.g. "this beautiful KEYWORD_2 designed for…", "this KEYWORD_3 turns your screen…", "anyone searching for KEYWORD_4 that feels…", "high-quality KEYWORD_5 that…". So every keyword (except KEYWORD_1, which heads the description) must be a complete, grammatical, SINGULAR noun phrase that reads correctly after "this beautiful" and after "high-quality", e.g. "old world Santa painting", "Christmas art for Samsung Frame TV". Never a plural ("prints"), never a fragment ("christmas art samsung frame"), never a keyword that names a different product than the one sold.
@@ -1892,7 +1919,7 @@ ETSY ATTRIBUTE STRATEGY
 - If etsy_attribute_options contains properties, choose values only from the exact option names provided for each property.
 - Never invent an Etsy attribute value and never return a value that is not listed in etsy_attribute_options.
 - Fill Primary color and Secondary color whenever they are offered. Use the actual colors of the artwork, not mockup props. Primary color is the color that covers the largest area of the artwork (often the background or setting), not the color of a small focal element; the focal element's color can be the Secondary color. Never fill Frame color: the files are digital and unframed.
-- Always fill Room when it is offered, with at least 4 rooms (or the allowed maximum if lower): choose every room where this artwork genuinely fits, up to the allowed maximum (e.g. living room, bedroom, office, entryway, kitchen & dining for general decor). For nursery_wall_art use Nursery, Kids and Bedroom plus the closest coherent extra (e.g. Game room as a playroom); never Dorm, Office, Laundry or Kitchen & dining for baby or children's art.
+- Always fill Room when it is offered, with at least 4 rooms (or the allowed maximum if lower): choose every room where this artwork genuinely fits, up to the allowed maximum (e.g. living room, bedroom, office, entryway, kitchen & dining for general decor). For nursery_wall_art and nursery_bundle use Nursery, Kids and Bedroom plus the closest coherent extra (e.g. Game room as a playroom); never Dorm, Office, Laundry or Kitchen & dining for baby or children's art.
 - Always fill Home style with the closest available style.
 - Choose Home Style from the actual visual style, subject matter, and buyer decor intent of the artwork. Do not default to "Bohemian & eclectic"; use it only when the design is genuinely boho or eclectic. If the artwork clearly has beach, ocean, surf, palm, island, or tropical cues, prefer "Coastal & tropical" when available. If it is clean/simple, consider "Minimalist" or "Contemporary" when available. Do not default to "Rustic & primitive" either: use it only for naive folk art, primitive/country-store style or distressed hand-painted signs. For vintage or antique paintings choose by the scene and the buyer: woodland wildlife, cabins, mountains or snowy pine forests (deer, reindeer, elk, bears, moose) → "Lodge"; neutral farmhouse, pastoral, country or cozy cottage scenes → "Country & farmhouse"; ornate old-master, gilded or Victorian-era subjects → "Victorian"; calm, sparse, neutral compositions with lots of empty space → "Minimalist".
 - Choose Subject (or Art subject): at least 2 values, and a 3rd whenever one is genuinely coherent. Analyze what the artwork represents and pick the most specific matching value first, then the next closest ones. After choosing two, always go through the whole option list again looking for a third that truly describes something visible in the artwork (a Santa Claus scene: people & portrait, landscape & scenery, fantasy; a reindeer in a forest: animal, landscape & scenery, plants & trees). Return only 2 when no remaining option describes the artwork; never add a filler value just to reach 3, and never a value that contradicts the image (no "Nautical" without sea, boats or coast; no "Animal" without an animal; no "Stars & celestial" without visible stars, moon or planets — fairy lights, glowing windows or bokeh are not stars).

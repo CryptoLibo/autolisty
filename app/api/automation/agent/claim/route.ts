@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { requireAutomationAgent } from "@/lib/auth/automationAgent"
 import { AutomationRepository } from "@/lib/automation/repository"
+import { bundleOptions } from "@/lib/automation/bundles"
+import { isBundleProduct } from "@/lib/products"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -41,6 +43,7 @@ export async function POST(request: Request) {
           ...job,
           files: repository.listJobFiles(job.id),
           sourceUrl: `/api/automation/agent/jobs/${job.id}/source`,
+          ...(isBundleProduct(job.productType) ? { bundle: bundleOptions(job.briefJson) } : {}),
         }
       : null,
   })

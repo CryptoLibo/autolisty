@@ -34,7 +34,7 @@ describe("Autolisty MCP server", () => {
       result: { tools: Array<{ name: string }> }
     }
     expect(response.result.tools.map((tool) => tool.name)).toEqual(["submit_design", "list_designs", "review_listing", "edit_listing", "propose_lesson", "list_lessons", "get_status", "list_feedback", "get_sales_by_listing", "view_listing_images", "save_review_report", "list_review_reports", "publish_listing", "refresh_listing_media", "save_design_report", "list_design_reports"])
-    expect(MCP_TOOLS[0].inputSchema.required).toEqual(["productType", "prompt", "imageUrl"])
+    expect(MCP_TOOLS[0].inputSchema.required).toEqual(["productType", "prompt"])
   })
 
   it("calls review_listing", async () => {

@@ -192,6 +192,13 @@ export function keywordResearchFromBrief(briefJson: string | null) {
  */
 export function designFileForSeo(job: AutomationJob, files: AutomationJobFile[]) {
   const contract = getProductionProductContract(job.productType)
+  // Sets: la vista previa con los 3 diseños (un ZIP no es una imagen).
+  const seoSlot = contract.listing.seoImageSlot
+  if (seoSlot) {
+    const preview = fileBySlot(files, `listing:${seoSlot}`)
+    if (!preview?.r2Key) throw new PostProductionError(`Falta la imagen ${seoSlot} del listing para generar el SEO.`)
+    return preview
+  }
   const fieldId = contract.delivery.requiredFieldIds.find((id) => id !== "instructions")
   const file = (fieldId && fileBySlot(files, `deliverable:${fieldId}`)) || fileBySlot(files, "listing:12")
   if (!file?.r2Key) throw new PostProductionError("No hay imagen del diseño en R2 para generar el SEO.")

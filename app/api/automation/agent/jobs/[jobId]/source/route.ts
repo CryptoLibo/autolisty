@@ -20,9 +20,15 @@ export async function GET(
     return NextResponse.json({ error: "This job is not assigned to the agent." }, { status: 403 })
   }
 
+  // ?slot=b|c para el diseño B o C de un set; sin slot, la fuente principal (A).
+  const slot = new URL(request.url).searchParams.get("slot")
+  if (slot && !/^[a-z]$/.test(slot)) {
+    return NextResponse.json({ error: "Invalid source slot." }, { status: 400 })
+  }
+  const slotKey = slot && slot !== "a" ? `source:${slot}` : "source:primary"
   const source = repository
     .listJobFiles(jobId)
-    .find((file) => file.slotKey === "source:primary")
+    .find((file) => file.slotKey === slotKey)
   if (!source?.r2Key || source.status === "DELETED") {
     return NextResponse.json({ error: "Source design is not available." }, { status: 404 })
   }

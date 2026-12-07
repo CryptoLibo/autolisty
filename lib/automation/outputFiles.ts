@@ -35,6 +35,14 @@ const DELIVERY_SLOT_BY_FILENAME: Record<ProductType, Record<string, string>> = {
   png_designs: {
     "design.png": "design",
   },
+  nursery_bundle: {
+    "nursery-print-1.zip": "design_1",
+    "nursery-print-2.zip": "design_2",
+    "nursery-print-3.zip": "design_3",
+    "preview-1.jpg": "preview_1",
+    "preview-2.jpg": "preview_2",
+    "preview-3.jpg": "preview_3",
+  },
 }
 
 // Mismo nombre que usa el flujo manual de Listing/Scale al subir a R2
@@ -51,6 +59,12 @@ export type ClassifiedAutomationOutput = {
   role: "LISTING_MEDIA" | "PINTEREST_IMAGE" | "DELIVERABLE"
   position: number | null
   r2Key: string
+}
+
+/** Posiciones de archivo del listing que admite el producto (fotos + vídeo). */
+function listingPositions(productType: ProductType) {
+  const listing = getProductionProductContract(productType).listing
+  return new Set<number>([...listing.generatedImageSlots, ...listing.fixedImageSlots, listing.videoSlot])
 }
 
 export function normalizeAutomationOutputPath(value: string) {
@@ -83,7 +97,7 @@ export function classifyAutomationOutput(input: {
     const validMedia = position === 2
       ? VIDEO_EXTENSIONS.has(extension)
       : IMAGE_EXTENSIONS.has(extension)
-    if (!match || position < 1 || position > 12 || !validMedia) {
+    if (!match || !listingPositions(input.productType).has(position) || !validMedia) {
       throw new Error(`Unsupported listing media file: ${relativePath}`)
     }
     return {

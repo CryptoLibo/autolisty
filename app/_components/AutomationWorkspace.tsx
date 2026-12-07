@@ -13,7 +13,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react"
-import { PRODUCT_OPTIONS, type ProductType } from "@/lib/products"
+import { isAutomationOnlyProduct, PRODUCT_OPTIONS, type ProductType } from "@/lib/products"
 import { ImageLightbox } from "./ImageLightbox"
 import { PushNotificationsButton } from "./PushNotificationsButton"
 import type {
@@ -834,7 +834,7 @@ export function AutomationWorkspace() {
                   }}
                   className="h-11 w-full rounded-lg border border-white/10 bg-[#0b0b0c] px-3 text-sm text-neutral-100 outline-none focus:border-[#eeba2b]/45"
                 >
-                  {PRODUCT_OPTIONS.map((product) => (
+                  {PRODUCT_OPTIONS.filter((product) => !isAutomationOnlyProduct(product.value)).map((product) => (
                     <option key={product.value} value={product.value}>{product.label}</option>
                   ))}
                 </select>

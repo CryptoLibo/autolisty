@@ -50,13 +50,24 @@ export const MCP_TOOLS = [
     name: "submit_design",
     title: "Submit design for approval",
     description:
-      "Send a Kittl design to Autolisty. Autolisty downloads the image (https *.kittl.com only), checks its real file type against the product contract, stores it and shows it to the owner in Automation as 'waiting for approval'. Nothing reaches production until the owner approves. Re-sending the same image returns the existing design (duplicate: true) instead of creating a new one. Include the research context so SEO and future decisions can use it.",
+      "Send a Kittl design to Autolisty. Autolisty downloads the image (https *.kittl.com only), checks its real file type against the product contract, stores it and shows it to the owner in Automation as 'waiting for approval'. Nothing reaches production until the owner approves. Re-sending the same image returns the existing design (duplicate: true) instead of creating a new one. Include the research context so SEO and future decisions can use it. For nursery_bundle (a set of 3 nursery prints in one listing) send imageUrls with the 3 designs in order A, B, C (each 4:5 portrait, generated at 4K) instead of imageUrl, one prompt describing the set, and sharedBackground when the 3 designs were created on the same background color.",
     inputSchema: {
       type: "object",
       properties: {
         productType: { type: "string", enum: PRODUCT_VALUES },
         prompt: { type: "string", description: "Exact prompt used to generate the design." },
-        imageUrl: { type: "string", description: "Kittl result URL (https://cache.kittl.com/...)." },
+        imageUrl: { type: "string", description: "Kittl result URL (https://cache.kittl.com/...). Single-design products." },
+        imageUrls: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 3,
+          maxItems: 3,
+          description: "nursery_bundle only: the 3 Kittl result URLs in order A, B, C (4:5 portrait, 4K).",
+        },
+        sharedBackground: {
+          type: "string",
+          description: "nursery_bundle only: the common background color of the set as #RRGGBB (e.g. #F7F0E3). Autobuildy evens the backgrounds toward it after upscaling. Omit when each design has its own background.",
+        },
         primaryKeyword: keywordSchema,
         secondaryKeywords: { type: "array", items: keywordSchema, maxItems: 20 },
         tagCandidates: {
@@ -89,7 +100,7 @@ export const MCP_TOOLS = [
         },
         researchSource: { type: "string", description: "e.g. 'alura'." },
       },
-      required: ["productType", "prompt", "imageUrl"],
+      required: ["productType", "prompt"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },

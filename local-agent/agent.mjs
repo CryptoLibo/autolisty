@@ -5,7 +5,7 @@ import path from "node:path"
 import { spawn } from "node:child_process"
 
 // Versión del agente: llega en cada latido y se ve en el Dashboard (C3). Súbela al cambiar el agente.
-const AGENT_VERSION = "1.10.2"
+const AGENT_VERSION = "1.11.0"
 const LOG_MAX_BYTES = 5 * 1024 * 1024
 const UPLOAD_CONCURRENCY = 3
 const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
@@ -26,10 +26,30 @@ const PRODUCT_OUTPUTS = {
   png_designs: {
     finalFiles: ["Design.png"],
   },
+  // Sets de 3 diseños: un ZIP por diseño (5 tamaños) + su miniatura para el PDF.
+  // Fuentes A, B, C (source:primary, source:b, source:c); 13 = imagen fija «qué recibes».
+  nursery_bundle: {
+    finalFiles: [
+      "Nursery-Print-1.zip", "Nursery-Print-2.zip", "Nursery-Print-3.zip",
+      "preview-1.jpg", "preview-2.jpg", "preview-3.jpg",
+    ],
+    listingSlots: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+    sourceSlots: ["source:primary", "source:b", "source:c"],
+  },
 }
 
 // 12 = Artwork Preview (vista previa plana del entregable).
 const REQUIRED_LISTING_SLOTS = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const SINGLE_SOURCE_SLOTS = ["source:primary"]
+
+function sourceSlotsFor(productType) {
+  return PRODUCT_OUTPUTS[productType]?.sourceSlots || SINGLE_SOURCE_SLOTS
+}
+
+// "source:primary" → A, "source:b" → B... (nombre del archivo local y ?slot= de la descarga).
+function sourceSlotLetter(slotKey) {
+  return slotKey === "source:primary" ? "a" : slotKey.replace(/^source:/, "")
+}
 const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"])
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v"])
 const MIME_TYPES = {
@@ -41,6 +61,7 @@ const MIME_TYPES = {
   ".mov": "video/quicktime",
   ".m4v": "video/x-m4v",
   ".pdf": "application/pdf",
+  ".zip": "application/zip",
 }
 
 function parseArguments() {
@@ -182,8 +203,8 @@ function createApi(config) {
       `/api/automation/agent/jobs/${encodeURIComponent(jobId)}/status`,
       { method: "PATCH", body: JSON.stringify({ status, message, error }) }
     ).then((result) => result.body),
-    downloadSource: (jobId) => request(
-      `/api/automation/agent/jobs/${encodeURIComponent(jobId)}/source`,
+    downloadSource: (jobId, slot = "a") => request(
+      `/api/automation/agent/jobs/${encodeURIComponent(jobId)}/source${slot === "a" ? "" : `?slot=${encodeURIComponent(slot)}`}`,
       { timeoutMs: UPLOAD_TIMEOUT_MS }
     ),
     presign: (jobId, file) => request(
@@ -265,7 +286,7 @@ async function collectAndValidateOutputs(productType, listingPath) {
   if (!contract) throw new Error(`Unsupported local product type: ${productType}`)
   const outputs = []
   const missing = []
-  for (const slot of REQUIRED_LISTING_SLOTS) {
+  for (const slot of contract.listingSlots || REQUIRED_LISTING_SLOTS) {
     const filename = await findSlotFile(listingPath, slot)
     if (!filename) missing.push(`listing:${slot}`)
     else outputs.push(filename)
@@ -341,10 +362,7 @@ function assertListingPath(listingPath, productCode) {
 async function processJob(config, api, claimedJob, statePath, log) {
   const job = claimedJob
   const jobRoot = path.join(config.spoolRoot, "jobs", job.productCode)
-  const sourceFile = job.files.find((file) => file.slotKey === "source:primary")
-  if (!sourceFile?.sha256 || !sourceFile.relativePath) throw new Error("The assigned source metadata is incomplete.")
-  const extension = path.extname(sourceFile.relativePath) || ".bin"
-  const localSourcePath = path.join(jobRoot, `Source${extension.toLowerCase()}`)
+  const localSources = localSourcePathsFor(config, job)
   const requestPath = path.join(jobRoot, "autobuildy-request.json")
   const resultPath = path.join(jobRoot, "autobuildy-result.json")
   await fsp.mkdir(jobRoot, { recursive: true })
@@ -359,7 +377,10 @@ async function processJob(config, api, claimedJob, statePath, log) {
       jobId: job.id,
       productCode: job.productCode,
       productType: job.productType,
-      sourcePath: localSourcePath,
+      // Individuales: sourcePath. Sets: sourcePaths en orden A, B, C + opciones del set.
+      ...(localSources.length > 1
+        ? { sourcePaths: localSources.map((item) => item.localSourcePath), bundle: job.bundle || { sharedBackground: null } }
+        : { sourcePath: localSources[0].localSourcePath }),
       listingNumber: 1,
       resultPath,
     })
@@ -467,30 +488,39 @@ async function processRefresh(config, api, refresh, log) {
   await log("Media refresh uploaded.", { productCode: refresh.productCode, files: files.length })
 }
 
-function localSourcePathFor(config, job) {
-  const sourceFile = job.files.find((file) => file.slotKey === "source:primary")
-  if (!sourceFile?.sha256 || !sourceFile.relativePath) throw new Error("The assigned source metadata is incomplete.")
-  const extension = path.extname(sourceFile.relativePath) || ".bin"
-  return {
-    sourceFile,
-    localSourcePath: path.join(config.spoolRoot, "jobs", job.productCode, `Source${extension.toLowerCase()}`),
-  }
+// Fuentes del trabajo y su ruta local: Source.<ext> (individuales) o Source-A/B/C.<ext> (sets).
+function localSourcePathsFor(config, job) {
+  const slots = sourceSlotsFor(job.productType)
+  return slots.map((slotKey) => {
+    const sourceFile = job.files.find((file) => file.slotKey === slotKey)
+    if (!sourceFile?.sha256 || !sourceFile.relativePath) throw new Error(`The assigned source metadata is incomplete (${slotKey}).`)
+    const extension = (path.extname(sourceFile.relativePath) || ".bin").toLowerCase()
+    const name = slots.length > 1 ? `Source-${sourceSlotLetter(slotKey).toUpperCase()}${extension}` : `Source${extension}`
+    return {
+      slotKey,
+      sourceFile,
+      localSourcePath: path.join(config.spoolRoot, "jobs", job.productCode, name),
+    }
+  })
 }
 
-// Descarga (una vez) la fuente de un diseño de la cola local y verifica su SHA-256.
+// Descarga (una vez) cada fuente de un diseño de la cola local y verifica su SHA-256.
 async function ensureSourceDownloaded(config, api, job) {
-  const { sourceFile, localSourcePath } = localSourcePathFor(config, job)
-  if (await pathExists(localSourcePath) && await sha256File(localSourcePath) === sourceFile.sha256) return localSourcePath
-  await fsp.mkdir(path.dirname(localSourcePath), { recursive: true })
-  const download = await api.downloadSource(job.id)
-  const temporaryPath = `${localSourcePath}.download`
-  await fsp.writeFile(temporaryPath, Buffer.from(download.body))
-  if (await sha256File(temporaryPath) !== sourceFile.sha256) {
-    await fsp.rm(temporaryPath, { force: true })
-    throw new Error("Downloaded source checksum does not match Autolisty.")
+  const downloaded = []
+  for (const { slotKey, sourceFile, localSourcePath } of localSourcePathsFor(config, job)) {
+    downloaded.push(localSourcePath)
+    if (await pathExists(localSourcePath) && await sha256File(localSourcePath) === sourceFile.sha256) continue
+    await fsp.mkdir(path.dirname(localSourcePath), { recursive: true })
+    const download = await api.downloadSource(job.id, sourceSlotLetter(slotKey))
+    const temporaryPath = `${localSourcePath}.download`
+    await fsp.writeFile(temporaryPath, Buffer.from(download.body))
+    if (await sha256File(temporaryPath) !== sourceFile.sha256) {
+      await fsp.rm(temporaryPath, { force: true })
+      throw new Error(`Downloaded source checksum does not match Autolisty (${slotKey}).`)
+    }
+    await fsp.rename(temporaryPath, localSourcePath)
   }
-  await fsp.rename(temporaryPath, localSourcePath)
-  return localSourcePath
+  return downloaded
 }
 
 // Carpetas finales de listings ya entregados: se conservan hasta que Autolisty

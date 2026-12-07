@@ -46,6 +46,7 @@ const SEASONAL = /\b(christmas|xmas|holiday|halloween|thanksgiving|easter|valent
 export function inferProductType(title: string | null) {
   const text = (title || "").toLowerCase()
   if (/frame tv|samsung frame|tv art/.test(text)) return "frame_tv_art"
+  if (/(nursery|baby|kids room)/.test(text) && /set of \d|print set|bundle/.test(text)) return "nursery_bundle"
   if (/nursery|baby|kids room/.test(text)) return "nursery_wall_art"
   if (/\bpng\b|sublimation|t-?shirt|shirt design/.test(text)) return "png_designs"
   if (/horizontal|landscape print|panoramic/.test(text)) return "horizontal_wall_art"

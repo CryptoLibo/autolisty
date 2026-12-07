@@ -1,0 +1,141 @@
+{
+  "product_name": "Nursery Bundles",
+  "product_type": "digital",
+  "title_rules": {
+    "capitalization": "title_case",
+    "mandatory_terms": [
+      "Prints",
+      "Set of 3",
+      "Wall Art",
+      "Nursery Decor",
+      "Digital Download"
+    ],
+    "allow_variations": [
+      "Prints",
+      "Wall Art"
+    ],
+    "structure": [
+      "SET_THEME",
+      "Prints",
+      ",",
+      "Set of 3",
+      "STYLE",
+      "Wall Art",
+      ",",
+      "NURSERY_DECOR_CONTEXT",
+      "Decor",
+      "|",
+      "Digital Download"
+    ],
+    "word_rules": {
+      "min_words": 13,
+      "max_words": 14,
+      "max_characters": 140,
+      "avoid_word_repetition": true,
+      "target_full_word_budget": true
+    },
+    "seo_priorities": {
+      "lead_with_searchable_language": true,
+      "prefer_concrete_subjects_over_generic_adjectives": true,
+      "require_semantic_coherence": true,
+      "decor_context_must_support_the_art": true,
+      "prefer_nursery_relevant_language": true,
+      "include_nursery_intent_once": true,
+      "avoid_repeating_nursery_baby_kids_roots": true,
+      "describe_the_whole_set": true
+    }
+  },
+  "normalization_rules": {
+    "primary_product_term": "Wall Art",
+    "alternate_product_terms": [
+      "Prints",
+      "Print Set",
+      "Nursery Wall Art",
+      "Nursery Prints"
+    ],
+    "title_suffix": "Digital Download",
+    "title_format": "print_set_commas",
+    "keyword_fallback_phrases": [
+      "nursery print set",
+      "set of 3 nursery prints",
+      "nursery wall art set"
+    ],
+    "set_size": 3
+  },
+  "analysis_rules": {
+    "source_inputs": [
+      "design_image",
+      "midjourney_prompt"
+    ],
+    "required_outputs": [
+      "set_theme",
+      "set_subjects",
+      "style",
+      "decor_context",
+      "mood",
+      "color_palette",
+      "search_intent"
+    ],
+    "prompt_handling": {
+      "use_prompt_to_clarify_visual_intent": true,
+      "do_not_copy_midjourney_syntax_into_seo": true,
+      "prefer_etsy_search_language_over_prompt_jargon": true
+    }
+  },
+  "tag_rules": {
+    "max_tags": 13,
+    "max_characters": 20,
+    "semantic_distribution": {
+      "set_intent": 2,
+      "product_type": 2,
+      "style": 3,
+      "subject": 3,
+      "decor_context": 2,
+      "digital_format": 1
+    },
+    "quality_rules": {
+      "avoid_title_duplication": true,
+      "avoid_near_duplicate_roots": true,
+      "prefer_searchable_phrases": true
+    }
+  },
+  "description_rules": {
+    "template_file": "nursery_bundle.txt",
+    "keyword_slots": 5,
+    "roles": {
+      "KEYWORD_1": "set_search_phrase",
+      "KEYWORD_2": "set_subjects_phrase",
+      "KEYWORD_3": "style_phrase",
+      "KEYWORD_4": "nursery_decor_intent",
+      "KEYWORD_5": "printable_set_phrase"
+    },
+    "keyword_rules": {
+      "min_words": 2,
+      "max_words": 4,
+      "main_phrase_can_be_long_tail": true,
+      "avoid_generic_keywords": true,
+      "fit_template_naturally": true,
+      "require_distinct_roles": true
+    }
+  },
+  "image_rules": {
+    "analysis": "visual_per_image",
+    "alt_text": {
+      "min_characters": 170,
+      "max_characters": 200,
+      "structure": [
+        "visual_description",
+        "art_style",
+        "product_keyword",
+        "optional_room_context"
+      ],
+      "keyword_integration": "natural_and_selective",
+      "image_types": [
+        "mockup",
+        "closeup",
+        "informational",
+        "promotional"
+      ]
+    }
+  }
+}

@@ -12,7 +12,8 @@ import { getPrimaryShop, getShopListing } from "../etsy/listings"
 import { replaceListingImageAtRank, replaceListingVideo, syncDraftFile, syncDraftImages, syncDraftText, syncDraftVideo } from "../etsy/draftSync"
 import { generateEtsySeo, generateImageAltTexts } from "../seo/etsySeo"
 import { applyNextMediaRefresh, MediaRefreshRepository } from "./mediaRefresh"
-import { generateDeliveryPdf } from "../r2/generateDeliveryPdf"
+import { generateDeliveryPdf, loadDeliveryPdfAssets } from "../r2/generateDeliveryPdf"
+import { readR2Object } from "../r2/readObject"
 import { uploadDeliveryPdf } from "../r2/uploadDeliveryPdf"
 import { generatePinterestCopy } from "../seo/pinterestSeo"
 import { findBoardByName, findExistingPinterestPin, publishPinterestPin } from "../pinterest/publishing"
@@ -67,7 +68,8 @@ export function createPostProductionDeps(): PostProductionDeps {
     },
     generateSeo: generateEtsySeo,
     buildDeliveryPdf: async (productType, productCode) => {
-      const bytes = await generateDeliveryPdf(productType, productCode)
+      const assets = await loadDeliveryPdfAssets(productType, productCode, readR2Object)
+      const bytes = await generateDeliveryPdf(productType, productCode, assets)
       return uploadDeliveryPdf({ fileBuffer: Buffer.from(bytes), filename: `${productCode}.pdf` })
     },
     syncText: syncDraftText,

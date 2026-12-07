@@ -10,6 +10,7 @@ import { generateListingId } from "@/lib/utils/generateListingId";
 import {
   DeliveryField,
   getProductOption,
+  isAutomationOnlyProduct,
   isRatioWallArtProduct,
   PROMPT_LAB_PRODUCT_OPTIONS,
   PRODUCT_OPTIONS,
@@ -4243,7 +4244,7 @@ export default function Workspace({ initialSection = null }: { initialSection?: 
                       disabled={imageLabGenerating}
                       className="rounded-2xl border border-neutral-800 bg-neutral-900/70 px-4 py-3 text-sm text-neutral-100 outline-none transition focus:border-[#eeba2b]/50 focus:ring-1 focus:ring-[#eeba2b]/30"
                     >
-                      {PRODUCT_OPTIONS.map((product) => (
+                      {PRODUCT_OPTIONS.filter((product) => !isAutomationOnlyProduct(product.value)).map((product) => (
                         <option key={product.value} value={product.value}>
                           {product.label}
                         </option>
@@ -4651,7 +4652,7 @@ export default function Workspace({ initialSection = null }: { initialSection?: 
                       onChange={(e) => handleProductTypeChange(e.target.value as ProductType)}
                       className="w-full rounded-2xl border border-neutral-800 bg-neutral-900/70 px-4 py-3 text-sm text-neutral-100 outline-none transition focus:border-[#eeba2b]/50 focus:ring-1 focus:ring-[#eeba2b]/30"
                     >
-                      {PRODUCT_OPTIONS.map((product) => (
+                      {PRODUCT_OPTIONS.filter((product) => !isAutomationOnlyProduct(product.value)).map((product) => (
                         <option key={product.value} value={product.value}>
                           {product.label}
                         </option>
@@ -5595,7 +5596,7 @@ export default function Workspace({ initialSection = null }: { initialSection?: 
                           disabled={scaleBusy}
                           className="w-full rounded-2xl border border-neutral-800 bg-neutral-900/70 px-4 py-3 text-sm text-neutral-100 outline-none transition focus:border-[#eeba2b]/50 focus:ring-1 focus:ring-[#eeba2b]/30"
                         >
-                          {PRODUCT_OPTIONS.map((product) => (
+                          {PRODUCT_OPTIONS.filter((product) => !isAutomationOnlyProduct(product.value)).map((product) => (
                             <option key={product.value} value={product.value}>
                               {product.label}
                             </option>

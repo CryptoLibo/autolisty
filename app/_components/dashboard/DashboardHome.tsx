@@ -20,6 +20,7 @@ const PRODUCT_LABELS: Record<string, string> = {
   horizontal_wall_art: "Horizontal Wall Art",
   nursery_wall_art: "Nursery Wall Art",
   png_designs: "PNG Designs",
+  nursery_bundle: "Nursery Bundles",
 }
 
 function money(value: number, currency: string, digits = 0) {

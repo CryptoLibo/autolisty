@@ -38,11 +38,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ jobId
     }
     if (body?.action === "cancel") {
       const job = repository.cancelQueuedJob(jobId, typeof body.reason === "string" ? body.reason : null)
-      const source = repository.listJobFiles(jobId).find((file) => file.slotKey === "source:primary")
-      if (source?.r2Key && source.status !== "DELETED") {
+      for (const source of repository.listJobFiles(jobId).filter((file) => file.slotKey.startsWith("source:"))) {
+        if (!source.r2Key || source.status === "DELETED") continue
         try {
           await deleteAutomationSource(source.r2Key)
-          repository.markTemporarySourceDeleted(jobId)
+          repository.markTemporarySourceDeleted(jobId, source.slotKey)
         } catch (error) {
           console.error("Failed to delete canceled design source:", error)
         }

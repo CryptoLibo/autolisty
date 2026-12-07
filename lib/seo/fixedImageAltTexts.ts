@@ -11,6 +11,9 @@ const SALE =
 const WHY_CHOOSE_US =
   "Why choose LBCreaStudio: original designs, support a small shop, reliable quality, perfect for gifting and customer support, shown with simple line icons on a white marble background with the LB Crea Studio logo."
 
+const NURSERY_SIZE_GUIDE =
+  "Nursery wall art size guide in a kids room with a bed and rocking horse: 2:3 from 8x12 to 24x36 in, 4:5 from 8x10 to 24x30 in, 3:4 from 9x12 to 18x24 in, 11x14, 22x28 and ISO A4 to A1."
+
 export const FIXED_IMAGE_ALT_TEXTS: Record<ProductType, Record<number, string>> = {
   frame_tv_art: {
     5: SALE,
@@ -29,8 +32,15 @@ export const FIXED_IMAGE_ALT_TEXTS: Record<ProductType, Record<number, string>> 
   },
   nursery_wall_art: {
     5: SALE,
-    8: "Nursery wall art size guide in a kids room with a bed and rocking horse: 2:3 from 8x12 to 24x36 in, 4:5 from 8x10 to 24x30 in, 3:4 from 9x12 to 18x24 in, 11x14, 22x28 and ISO A4 to A1.",
+    8: NURSERY_SIZE_GUIDE,
     11: WHY_CHOOSE_US,
+  },
+  // Nursery Bundles: mismas fijas que nursery + 13 «qué recibes».
+  nursery_bundle: {
+    5: SALE,
+    8: NURSERY_SIZE_GUIDE,
+    11: WHY_CHOOSE_US,
+    13: "Nursery set details: 3 digital art designs, 5 print sizes for each design (2:3, 3:4, 4:5, 11x14 and ISO A5 to A1), 15 files in total, and 1 PDF with 3 download buttons, one ZIP per design.",
   },
   png_designs: {
     5: SALE,

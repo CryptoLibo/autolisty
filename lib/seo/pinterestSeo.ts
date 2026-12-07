@@ -70,6 +70,7 @@ WRITING GOALS
 - Make the user want to save the pin, click the link, or explore the design.
 - When product_type is png_designs, focus on the visible phrase or subject, niche, audience, creative project ideas, apparel inspiration, and finished physical-product uses. Do not describe it as wall decor unless the image genuinely shows that use.
 - When product_type is png_designs, make it clear that the listing is a reusable PNG design without presenting a T-shirt as the only possible use.
+- When product_type is nursery_bundle, the pin shows a set of 3 coordinating nursery prints: present it as a ready-made gallery wall / matching print set for a nursery or kids room (theme, palette, how the 3 pieces work together), never as a single print.
 
 SEARCH INTENT (most important)
 - Pinterest is a visual search engine: each title answers something people actually search for.

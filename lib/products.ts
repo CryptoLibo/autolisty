@@ -4,6 +4,7 @@ export type ProductType =
   | "horizontal_wall_art"
   | "nursery_wall_art"
   | "png_designs"
+  | "nursery_bundle"
 
 export type DeliveryField = {
   id: string
@@ -89,6 +90,26 @@ export const HORIZONTAL_WALL_ART_FIELDS: DeliveryField[] = [
   },
 ]
 
+// Nursery Bundles: un ZIP por diseño (los 5 tamaños) y una miniatura de cada diseño
+// que Autolisty dibuja sobre su botón en el PDF de entrega.
+export const NURSERY_BUNDLE_SIZE = 3
+
+export const NURSERY_BUNDLE_FIELDS: DeliveryField[] = [
+  ...Array.from({ length: NURSERY_BUNDLE_SIZE }, (_item, index): DeliveryField => ({
+    id: `design_${index + 1}`,
+    label: `Design ${index + 1} ZIP (5 sizes)`,
+    accept: "application/zip",
+    filenameBase: `Nursery-Print-${index + 1}.zip`,
+  })),
+  ...Array.from({ length: NURSERY_BUNDLE_SIZE }, (_item, index): DeliveryField => ({
+    id: `preview_${index + 1}`,
+    label: `Design ${index + 1} thumbnail`,
+    accept: "image/jpeg",
+    filenameBase: `preview-${index + 1}`,
+    fallbackExtension: "jpg",
+  })),
+]
+
 export const PRODUCT_OPTIONS: Array<{
   value: ProductType
   label: string
@@ -162,6 +183,18 @@ export const PRODUCT_OPTIONS: Array<{
     },
   },
   {
+    value: "nursery_bundle",
+    label: "Nursery Bundles",
+    delivery: {
+      mode: "pdf",
+      summary:
+        "Set of 3 nursery designs. Each PDF button downloads one design as a ZIP with its 5 sizes; the design thumbnail is drawn above its button.",
+      buttonLabel: "Generate Nursery Bundle PDF",
+      templateFile: "nursery_bundle_delivery.pdf",
+      fields: NURSERY_BUNDLE_FIELDS,
+    },
+  },
+  {
     value: "png_designs",
     label: "PNG Designs",
     delivery: {
@@ -183,11 +216,12 @@ export const PRODUCT_OPTIONS: Array<{
   },
 ]
 
+// Prompt Lab genera diseños sueltos: los sets (bundles) no aparecen aquí.
 export const PROMPT_LAB_PRODUCT_OPTIONS: Array<{
   value: ProductType
   label: string
 }> = [
-  ...PRODUCT_OPTIONS.map(({ value, label }) => ({ value, label })),
+  ...PRODUCT_OPTIONS.filter(({ value }) => value !== "nursery_bundle").map(({ value, label }) => ({ value, label })),
 ]
 
 export function normalizeProductType(value: unknown): ProductType {
@@ -197,7 +231,8 @@ export function normalizeProductType(value: unknown): ProductType {
     value === "vertical_wall_art" ||
     value === "horizontal_wall_art" ||
     value === "nursery_wall_art" ||
-    value === "png_designs"
+    value === "png_designs" ||
+    value === "nursery_bundle"
   ) {
     return value
   }
@@ -215,6 +250,16 @@ export function isRatioWallArtProduct(productType: ProductType) {
 
 export function isHorizontalWallArtProduct(productType: ProductType) {
   return productType === "horizontal_wall_art"
+}
+
+/** Productos de varios diseños por listing (sets). */
+export function isBundleProduct(productType: ProductType) {
+  return productType === "nursery_bundle"
+}
+
+/** Productos que solo entran por la cola automática (no por Listing/Scale manual). */
+export function isAutomationOnlyProduct(productType: ProductType) {
+  return isBundleProduct(productType)
 }
 
 export function usesDirectDelivery(productType: ProductType) {

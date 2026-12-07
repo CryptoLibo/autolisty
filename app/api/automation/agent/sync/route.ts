@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { requireAutomationAgent } from "@/lib/auth/automationAgent"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { MediaRefreshRepository, refreshSlots } from "@/lib/automation/mediaRefresh"
-import type { ProductType } from "@/lib/products"
+import { isBundleProduct, type ProductType } from "@/lib/products"
+import { bundleOptions } from "@/lib/automation/bundles"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -45,8 +46,10 @@ export async function POST(request: Request) {
       productType: job.productType,
       status: job.status,
       priority: job.priority,
-      files: repository.listJobFiles(job.id).filter((file) => file.slotKey === "source:primary"),
+      // Individuales: solo source:primary. Sets: source:primary (A), source:b, source:c.
+      files: repository.listJobFiles(job.id).filter((file) => file.slotKey.startsWith("source:")),
       sourceUrl: `/api/automation/agent/jobs/${job.id}/source`,
+      ...(isBundleProduct(job.productType) ? { bundle: bundleOptions(job.briefJson) } : {}),
     })),
     cleanup: result.cleanup.map((job) => ({ id: job.id, productCode: job.productCode, status: job.status })),
     newlySynced: result.assignedNow.length,
