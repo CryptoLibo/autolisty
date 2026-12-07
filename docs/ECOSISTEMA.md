@@ -48,6 +48,17 @@ Identidad: cada diseño recibe un código inmutable `LBCreaStudio-XXXXXX` al ent
 
 **Estructura de carpeta reconocida por Autolisty:** mockups numerados en la raíz (`1.jpg`, `2.mp4` vídeo opcional, `3.jpg`…), `Pines/`, `Diseños Finales/`, `Midjourney.png` como diseño principal. Slots generados 1, 3, 4, 6, 7, 9, 10; fijos 5, 8, 11 (de `autobuildy/assets/*/root_media`); 3 pines. Ver `lib/automation/productContracts.ts`.
 
+## 3b. Nursery Bundles (sets de 3 diseños)
+
+Producto `nursery_bundle`, tablero de Pinterest y draft plantilla «Nursery Bundles». Solo entra por la cola (Claude → aprobación), nunca por Listing/Scale.
+
+- **Entrada:** `submit_design` con `imageUrls` (3 imágenes 4:5 en orden A, B, C) y, si el set comparte fondo, `sharedBackground` (`#RRGGBB`). Fuentes en R2: `source:primary` (A), `source:b`, `source:c`; originales archivados como `original-a/b/c`.
+- **Automaty:** el agente descarga las 3 fuentes (`/source?slot=b`) y llama a Autobuildy con `sourcePaths` y `bundle.sharedBackground`. Autobuildy hace upscale por diseño, iguala el fondo si procede y lanza Automocky en modo `nurserybundle`.
+- **Listing:** archivos 1, 3, 4, 6, 7, 9, 10, 12 generados, 5, 8, 11, 13 fijos, 2 vídeo. Orden en Etsy: 1, 12, 3, 5, 4, 6, 7, 13, 9, 8, 10, 11.
+- **Entregables:** `deliverables/<código>/Nursery-Print-1..3.zip` (5 tamaños cada uno) y `preview-1..3.jpg` (miniaturas). El PDF (`templates/nursery_bundle_delivery.pdf`) dibuja cada miniatura sobre su botón y enlaza botón y miniatura con `download.autolisty.com/bundle/<1|2|3>/<código>` firmado.
+- **SEO:** `product_configs/nursery_bundle.json` (título `[tema] Prints, Set of 3 [estilo] Wall Art, [decor] Decor | (Digital Download)`), plantilla `templates/nursery_bundle.txt`, Number of pieces = 3. La IA ve la vista previa (12) con los 3 diseños.
+- **Pendiente:** la regeneración de medios no está disponible para sets.
+
 ## 4. Estado actual
 
 **Funciona y tiene pruebas:** cola SQLite con 26 estados y máquina de transiciones, pausa global, retry manual, pool de drafts Etsy por producto, autenticación del agente por bearer (hash en servidor), claim, descarga de fuente con SHA-256, subida a R2 con URL firmada y verificación, `--automation-request` en Autobuildy con checkpoints, dashboard de Etsy, Pinterest y finanzas.
