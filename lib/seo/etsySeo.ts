@@ -687,6 +687,8 @@ function buildPrintableWallArtTitle(
   }
 
   normalized = titleCase(normalized).replace(/\s+,/g, ",").trim()
+  // titleCase pone «Of» en mayúscula; en los sets se escribe «Set of 3».
+  if (isSet) normalized = normalized.replace(/\bSet Of\b/g, "Set of")
 
   if (normalized.length > maxCharacters) {
     return keepSuffixWithinLimit(normalized, `| (${suffix})`, maxCharacters)
@@ -1871,6 +1873,8 @@ PRODUCT-SPECIFIC SEO INTENT
 - For nursery_wall_art, tags and description keywords should acknowledge the nursery niche without becoming repetitive. Use nursery intent as one part of the SEO mix, then keep the rest focused on subject, style, mood, color, and decor context.
 - For nursery_bundle, the product is a SET OF 3 different nursery prints sold together (3 designs, each in 5 sizes). The design image shows the 3 designs side by side; describe the set as a whole: its shared theme, subjects, palette and style. Never describe it as a single print.
 - For nursery_bundle, title_components.search_core must name the shared theme or the main subjects of the set (for example "Woodland Animal", "Hot Air Balloon", "Safari Animals"), title_components.style_phrase the shared art style (watercolor, boho, pastel, vintage...), and title_components.decor_phrase the nursery or kids-room intent. The title is built as "[theme] Prints, Set of 3 [style] Wall Art, [decor] Decor | (Digital Download)"; do not add "set", "3", "trio" or "bundle" to the components.
+- For nursery_bundle, build title_components from the brief's measured research before generic words: style_phrase should be a searched phrase when one fits (for example "Watercolor Animal" from "watercolor animal art"), and decor_phrase the most searched niche nursery phrase in the research (for example "Travel Nursery" from "travel nursery") instead of a bare "Nursery" or "Children's". Prefer phrases with real search volume and moderate or low competition.
+- For nursery_bundle tags, avoid ultra-broad tags with millions of competing listings or mostly physical-gift intent ("kids room decor", "baby shower gift") and ambiguous ones that lose the decor intent ("hot air balloon" alone); prefer specific nursery phrases with real searches ("travel nursery", "nursery gallery wall", "nursery wall art set").
 - For nursery_bundle, include set intent in tags and description keywords: at most 2-3 tags such as "set of 3 prints", "nursery print set", "nursery wall art set", "gallery wall set", "printable nursery set"; the rest of the tags cover the theme, subjects, style, palette and nursery/baby/kids room intent without repeating roots.
 - For png_designs, treat the uploaded transparent graphic as a reusable design for finished physical products, not as wall art and not as a T-shirt-only product. However, when one intended product forms a strong real buyer query, it may lead the title, for example "Halloween Nurse Shirt PNG".
 - For png_designs, identify visible text accurately, but treat it as supporting information rather than the primary title strategy.
