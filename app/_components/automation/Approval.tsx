@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { ChevronLeft, Loader2 } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { ChevronLeft, Loader2, Upload } from "lucide-react"
+import { isBundleProduct } from "@/lib/products"
 import { REJECT_REASONS } from "@/lib/automation/stages"
 import { parseBrief, productLabel, type QueueJob } from "./JobCard"
 import { buttonPrimary, buttonSecondary, card } from "./ui"
@@ -73,6 +74,74 @@ function RejectPanel({ busy, onReject }: { busy: boolean; onReject: (note: strin
   )
 }
 
+/**
+ * Reemplazar una imagen por un archivo editado en el PC (p. ej. retocado en
+ * Photoshop). Se guarda tal cual, sin recomprimir. En sets: A, B o C.
+ */
+function ReplaceSources({ job, onReplaced }: { job: QueueJob; onReplaced: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [slot, setSlot] = useState("a")
+  const [uploading, setUploading] = useState(false)
+  const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
+  const slots = isBundleProduct(job.productType) ? ["a", "b", "c"] : ["a"]
+
+  function pick(nextSlot: string) {
+    setSlot(nextSlot)
+    input.current?.click()
+  }
+
+  async function upload(file: File) {
+    setUploading(true)
+    setStatus(null)
+    try {
+      const form = new FormData()
+      form.append("file", file)
+      const response = await fetch(`/api/automation/jobs/${job.id}/source?slot=${slot}`, { method: "POST", body: form })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "No se pudo reemplazar la imagen.")
+      const megabytes = (data.byteSize / 1024 / 1024).toFixed(1)
+      setStatus({ tone: "ok", text: `Imagen ${data.slot} reemplazada: ${data.width} × ${data.height} px, ${megabytes} MB, sin recomprimir.` })
+      onReplaced()
+    } catch (error) {
+      setStatus({ tone: "error", text: error instanceof Error ? error.message : "No se pudo reemplazar la imagen." })
+    } finally {
+      setUploading(false)
+      if (input.current) input.current.value = ""
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+        <span>Reemplazar imagen:</span>
+        {slots.map((item) => (
+          <button
+            key={item}
+            type="button"
+            disabled={uploading}
+            onClick={() => pick(item)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.03] px-2.5 text-neutral-200 transition hover:border-[#eeba2b]/40 disabled:opacity-40"
+          >
+            {uploading && slot === item ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} aria-hidden="true" />}
+            {slots.length > 1 ? item.toUpperCase() : "Subir archivo"}
+          </button>
+        ))}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) void upload(file)
+        }}
+      />
+      {status ? <p className={`text-xs ${status.tone === "ok" ? "text-emerald-300" : "text-red-300"}`}>{status.text}</p> : null}
+    </div>
+  )
+}
+
 export function ApprovalCard({
   job, busy, selecting, selected, onToggleSelect, onReview, onZoom,
 }: {
@@ -85,12 +154,13 @@ export function ApprovalCard({
   onZoom: (job: QueueJob) => void
 }) {
   const [rejecting, setRejecting] = useState(false)
+  const [version, setVersion] = useState(0)
   return (
     <article className={`flex flex-col overflow-hidden ${card} ${selected ? "border-[#eeba2b]/60" : ""}`}>
       <div className="relative">
         <button type="button" onClick={() => (selecting ? onToggleSelect() : onZoom(job))} className="block w-full cursor-zoom-in" aria-label={selecting ? `Seleccionar ${job.productCode}` : `Ampliar ${job.productCode}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`${job.sourcePreviewUrl}?w=900`} alt={`Diseño ${job.productCode}`} loading="lazy" className="aspect-square w-full bg-white/[0.03] object-contain" />
+          <img src={`${job.sourcePreviewUrl}?w=900${version ? `&v=${version}` : ""}`} alt={`Diseño ${job.productCode}`} loading="lazy" className="aspect-square w-full bg-white/[0.03] object-contain" />
         </button>
         {selecting ? (
           <label className="absolute left-3 top-3 flex h-9 items-center gap-2 rounded-lg bg-black/70 px-3 text-sm text-neutral-100">
@@ -105,6 +175,7 @@ export function ApprovalCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <BriefDetails job={job} />
+        {selecting ? null : <ReplaceSources job={job} onReplaced={() => setVersion(Date.now())} />}
         {selecting ? null : rejecting ? (
           <RejectPanel busy={busy} onReject={(note) => void onReview(job, "reject", note)} />
         ) : (

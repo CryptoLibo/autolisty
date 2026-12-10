@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { requireOwnerApi } from "@/lib/auth/owner"
 import { AutomationRepository } from "@/lib/automation/repository"
-import { getAutomationSource, uploadAutomationSource } from "@/lib/r2/automationSources"
+import { deleteAutomationSource, getAutomationSource, uploadAutomationSource } from "@/lib/r2/automationSources"
+import { DesignSubmissionError, replaceDesignSource } from "@/lib/automation/claudeDesigns"
 import { getProductionProductContract } from "@/lib/automation/productContracts"
 import { isBundleProduct } from "@/lib/products"
 
@@ -152,5 +153,43 @@ export async function GET(
   } catch (error) {
     console.error("Unable to read automation source:", error)
     return NextResponse.json({ error: "Unable to load the source design." }, { status: 502 })
+  }
+}
+
+/**
+ * Reemplaza una imagen (A, B o C en sets) de un diseño pendiente de aprobar por
+ * un archivo subido por el dueño. Multipart: campo `file`; ?slot=a|b|c.
+ */
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ jobId: string }> }
+) {
+  const unauthorized = await requireOwnerApi()
+  if (unauthorized) return unauthorized
+
+  const { jobId } = await context.params
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(jobId)) return NextResponse.json({ error: "Invalid design." }, { status: 400 })
+  const slot = (new URL(request.url).searchParams.get("slot") || "a").toLowerCase()
+  if (!/^[abc]$/.test(slot)) return NextResponse.json({ error: "Invalid image slot." }, { status: 400 })
+
+  try {
+    const formData = await request.formData()
+    const file = formData.get("file")
+    if (!(file instanceof File) || file.size === 0) {
+      return NextResponse.json({ error: "Select the edited design file." }, { status: 400 })
+    }
+    const body = Buffer.from(await file.arrayBuffer())
+    const result = await replaceDesignSource(jobId, slot, body)
+    // Las miniaturas guardadas son de la imagen anterior: se rehacen en la próxima visita.
+    await Promise.all([...STORED_WIDTHS].map((width) =>
+      deleteAutomationSource(thumbnailKey(jobId, width)).catch(() => undefined)
+    ))
+    return NextResponse.json({ ok: true, ...result })
+  } catch (error) {
+    if (error instanceof DesignSubmissionError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+    console.error("Source replacement failed:", error)
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Replacement failed." }, { status: 500 })
   }
 }

@@ -237,6 +237,9 @@ export async function restartClaudeDesignJob(jobId: string) {
   if (!brief?.imageUrl) throw new DesignSubmissionError("This design has no original Kittl image to start again from.")
   const bundle = isBundleProduct(job.productType)
   if (bundle && !Array.isArray(brief.imageUrls)) throw new DesignSubmissionError("This set has no original Kittl images to start again from.")
+  if (repository.listJobEvents(jobId).some((event) => event.eventType === SOURCE_REPLACED_EVENT)) {
+    throw new DesignSubmissionError("This design has images replaced by the owner; restarting would bring back the Kittl versions. Discard it and submit it again.")
+  }
 
   const restarted = await submitClaudeDesign({
     productType: job.productType,
@@ -255,6 +258,67 @@ export async function restartClaudeDesignJob(jobId: string) {
   await discardJob(jobId, `Restarted as ${restarted.productCode}.`)
   const approved = repository.reviewJob(restarted.id, "approve", `Restart of ${job.productCode}.`)
   return { previous: job.productCode, job: approved }
+}
+
+const SOURCE_REPLACED_EVENT = "SOURCE_REPLACED"
+
+/**
+ * El dueño sustituye una imagen de un diseño pendiente de aprobar por un archivo
+ * editado en su PC (p. ej. retocado en Photoshop). Se guarda byte a byte, sin
+ * recomprimir, con las mismas comprobaciones que la entrada desde Kittl.
+ * `slot`: "a" para individuales; "a" | "b" | "c" en sets.
+ */
+export async function replaceDesignSource(
+  jobId: string,
+  slot: string,
+  body: Buffer,
+  options: { repository?: AutomationRepository } = {}
+) {
+  const repository = options.repository ?? new AutomationRepository()
+  const job = repository.getJob(jobId)
+  if (!job) throw new DesignSubmissionError("Automation job not found.")
+  if (job.status !== "PENDING_APPROVAL") {
+    throw new DesignSubmissionError("Only designs waiting for approval can have an image replaced.")
+  }
+  const slotKeys = getProductionProductContract(job.productType).source.slotKeys
+  const letter = slot.trim().toUpperCase()
+  const slotKey = slotKeys.find((key) => sourceSlotLetter(key) === letter)
+  if (!slotKey) throw new DesignSubmissionError(`This design has no image ${letter}.`)
+  if (!body.length) throw new DesignSubmissionError("The file is empty.")
+  if (body.length > MAX_DESIGN_SOURCE_BYTES) throw new DesignSubmissionError("The file exceeds the 100 MB limit.")
+
+  const contentType = assertSourceAcceptedForProduct(job.productType, sniffImageMimeType(body))
+  assertPngDesignReady(job.productType, body)
+  const bundle = isBundleProduct(job.productType)
+  if (bundle) await assertBundleDesignShape(body, letter)
+  const { width, height } = await sharp(body).metadata()
+
+  const previous = repository.listJobFiles(jobId).find((file) => file.slotKey === slotKey)
+  const extension = EXTENSIONS[contentType]
+  const name = bundle ? `Design-${letter}.${extension}` : `Design.${extension}`
+  const key = `production-staging/${job.productCode}/source/${name}`
+  const sha256 = crypto.createHash("sha256").update(body).digest("hex")
+  await uploadAutomationSource({ key, body, contentType, sha256 })
+  repository.registerTemporarySource(jobId, {
+    relativePath: `Source/${name}`,
+    r2Key: key,
+    contentType,
+    byteSize: body.length,
+    sha256,
+  }, slotKey)
+  if (previous?.r2Key && previous.r2Key !== key) {
+    await deleteAutomationSource(previous.r2Key).catch((error) =>
+      console.error("Could not delete the replaced source:", error)
+    )
+  }
+  const megabytes = (body.length / 1024 / 1024).toFixed(1)
+  repository.recordJobEvent(
+    jobId,
+    SOURCE_REPLACED_EVENT,
+    `Owner replaced image ${letter} with an edited file (${width} x ${height} px, ${megabytes} MB).`,
+    { slotKey, sha256, byteSize: body.length, width, height, contentType }
+  )
+  return { productCode: job.productCode, slot: letter, width, height, byteSize: body.length, contentType }
 }
 
 export { DesignSubmissionError }
