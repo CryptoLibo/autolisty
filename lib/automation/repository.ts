@@ -394,6 +394,27 @@ export class AutomationRepository {
   }
 
   // Prioridad en la cola (mayor = antes). Solo para trabajos que aún no empezaron.
+  /**
+   * Sets: reasigna las fuentes a otros slots (A, B, C) sin tocar los archivos.
+   * mapping: slot actual → slot nuevo (una permutación de los mismos slots).
+   */
+  reassignSourceSlots(jobId: string, mapping: Record<string, string>) {
+    const from = Object.keys(mapping)
+    const reassign = this.database.transaction(() => {
+      const job = this.getJob(jobId)
+      if (!job || job.status !== "PENDING_APPROVAL") throw new Error("Only designs pending approval can be reordered.")
+      const update = this.database.prepare(`
+        UPDATE automation_job_files SET slot_key = ?, updated_at = ? WHERE job_id = ? AND slot_key = ?
+      `)
+      const now = new Date().toISOString()
+      // Paso intermedio para no chocar con UNIQUE (job_id, slot_key).
+      for (const slotKey of from) update.run(`reorder:${slotKey}`, now, jobId, slotKey)
+      for (const slotKey of from) update.run(mapping[slotKey], now, jobId, `reorder:${slotKey}`)
+    })
+    reassign()
+    return this.listJobFiles(jobId)
+  }
+
   setJobPriority(jobId: string, priority: number) {
     const value = Math.max(-100, Math.min(100, Math.trunc(priority)))
     const result = this.database.prepare(`

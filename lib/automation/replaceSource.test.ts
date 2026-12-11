@@ -13,7 +13,7 @@ vi.mock("../r2/deleteListingAssets", () => ({ deleteListingAssets: vi.fn() }))
 import { openAutomationDatabase } from "./db/database"
 import { AutomationRepository } from "./repository"
 import { BUNDLE_SOURCE_SLOTS } from "./productContracts"
-import { replaceDesignSource } from "./claudeDesigns"
+import { reorderDesignSources, replaceDesignSource } from "./claudeDesigns"
 
 const png = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 246, g: 240, b: 230 } } }).png().toBuffer()
@@ -53,12 +53,13 @@ describe("Replacing a design image before approval", () => {
 
     expect(result).toMatchObject({ slot: "C", width: 1600, height: 2000, byteSize: body.length, contentType: "image/png" })
     expect(uploads.upload).toHaveBeenCalledWith(expect.objectContaining({
-      key: `production-staging/${job.productCode}/source/Design-C.png`,
+      key: expect.stringMatching(new RegExp(`^production-staging/${job.productCode}/source/Design-C-[a-f0-9]{10}\\.png$`)),
       body,
       contentType: "image/png",
     }))
     const source = repository.listJobFiles(job.id).find((file) => file.slotKey === "source:c")
-    expect(source).toMatchObject({ r2Key: `production-staging/${job.productCode}/source/Design-C.png`, byteSize: body.length, status: "UPLOADED" })
+    expect(source).toMatchObject({ byteSize: body.length, status: "UPLOADED" })
+    expect(source?.r2Key).toMatch(/source\/Design-C-[a-f0-9]{10}\.png$/)
     expect(uploads.remove).toHaveBeenCalledWith(`production-staging/${job.productCode}/source/Design-C.webp`)
     expect(repository.listJobEvents(job.id).some((event) => event.eventType === "SOURCE_REPLACED")).toBe(true)
     // Las otras imágenes no se tocan.
@@ -81,5 +82,32 @@ describe("Replacing a design image before approval", () => {
     const job = pendingBundle(repository)
     repository.reviewJob(job.id, "approve")
     await expect(replaceDesignSource(job.id, "a", await png(1600, 2000), { repository })).rejects.toThrow(/waiting for approval/)
+  })
+
+  it("reorders the set images by moving each file to its new slot", async () => {
+    database = openAutomationDatabase(":memory:")
+    const repository = new AutomationRepository(database)
+    const job = pendingBundle(repository)
+    const keyOf = (slotKey: string) => repository.listJobFiles(job.id).find((file) => file.slotKey === slotKey)?.r2Key
+
+    expect(reorderDesignSources(job.id, ["c", "a", "b"], { repository })).toEqual({ order: ["C", "A", "B"] })
+    expect(keyOf("source:primary")).toMatch(/Design-C\.webp$/)
+    expect(keyOf("source:b")).toMatch(/Design-A\.webp$/)
+    expect(keyOf("source:c")).toMatch(/Design-B\.webp$/)
+    expect(repository.listJobEvents(job.id).some((event) => event.eventType === "SOURCES_REORDERED")).toBe(true)
+
+    // Reemplazar después de reordenar no pisa el archivo de otro slot.
+    await replaceDesignSource(job.id, "a", await png(1600, 2000), { repository })
+    expect(keyOf("source:b")).toMatch(/Design-A\.webp$/)
+    expect(uploads.remove).toHaveBeenCalledWith(`production-staging/${job.productCode}/source/Design-C.webp`)
+  })
+
+  it("rejects orders that are not a permutation of A, B, C", () => {
+    database = openAutomationDatabase(":memory:")
+    const repository = new AutomationRepository(database)
+    const job = pendingBundle(repository)
+    expect(() => reorderDesignSources(job.id, ["a", "a", "b"], { repository })).toThrow(/once each/)
+    expect(() => reorderDesignSources(job.id, ["a", "b"], { repository })).toThrow(/once each/)
+    expect(repository.listJobFiles(job.id).find((file) => file.slotKey === "source:primary")?.r2Key).toMatch(/Design-A\.webp$/)
   })
 })

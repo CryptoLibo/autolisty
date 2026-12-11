@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronLeft, Loader2, Upload } from "lucide-react"
+import { ArrowLeftRight, ChevronLeft, Loader2, Upload } from "lucide-react"
 import { isBundleProduct } from "@/lib/products"
 import { REJECT_REASONS } from "@/lib/automation/stages"
 import { parseBrief, productLabel, type QueueJob } from "./JobCard"
@@ -79,6 +79,62 @@ function RejectPanel({ busy, onReject }: { busy: boolean; onReject: (note: strin
  * Reemplazar una imagen por un archivo editado en el PC (p. ej. retocado en
  * Photoshop). Se guarda tal cual, sin recomprimir. En sets: A, B o C.
  */
+/**
+ * Sets: intercambia imágenes vecinas (A↔B, B↔C). A, B y C son las posiciones en
+ * los mockups; la vista previa de arriba muestra el orden actual.
+ */
+function ReorderSources({ jobId, disabled, onReordered }: { jobId: string; disabled: boolean; onReordered: () => void }) {
+  const [busy, setBusy] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function swap(index: number) {
+    const order = ["a", "b", "c"]
+    ;[order[index], order[index + 1]] = [order[index + 1], order[index]]
+    setBusy(index)
+    setError(null)
+    try {
+      const response = await fetch(`/api/automation/jobs/${jobId}/source`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ order }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "No se pudo cambiar el orden.")
+      onReordered()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo cambiar el orden.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+        <span>Orden en los mockups:</span>
+        {["A", "B", "C"].map((letter, index) => (
+          <span key={letter} className="inline-flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-white/[0.03] font-semibold text-neutral-200">{letter}</span>
+            {index < 2 ? (
+              <button
+                type="button"
+                disabled={disabled || busy !== null}
+                onClick={() => void swap(index)}
+                title={`Intercambiar ${letter} y ${"ABC"[index + 1]}`}
+                aria-label={`Intercambiar ${letter} y ${"ABC"[index + 1]}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 text-neutral-300 transition hover:border-[#eeba2b]/40 disabled:opacity-40"
+              >
+                {busy === index ? <Loader2 size={13} className="animate-spin" /> : <ArrowLeftRight size={13} aria-hidden="true" />}
+              </button>
+            ) : null}
+          </span>
+        ))}
+      </div>
+      {error ? <p className="text-xs text-red-300">{error}</p> : null}
+    </div>
+  )
+}
+
 function ReplaceSources({ job, onReplaced }: { job: QueueJob; onReplaced: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [slot, setSlot] = useState("a")
@@ -138,6 +194,7 @@ function ReplaceSources({ job, onReplaced }: { job: QueueJob; onReplaced: () => 
           if (file) void upload(file)
         }}
       />
+      {slots.length > 1 ? <ReorderSources jobId={job.id} disabled={uploading} onReordered={onReplaced} /> : null}
       {status ? <p className={`text-xs ${status.tone === "ok" ? "text-emerald-300" : "text-red-300"}`}>{status.text}</p> : null}
     </div>
   )

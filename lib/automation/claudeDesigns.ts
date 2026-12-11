@@ -237,8 +237,8 @@ export async function restartClaudeDesignJob(jobId: string) {
   if (!brief?.imageUrl) throw new DesignSubmissionError("This design has no original Kittl image to start again from.")
   const bundle = isBundleProduct(job.productType)
   if (bundle && !Array.isArray(brief.imageUrls)) throw new DesignSubmissionError("This set has no original Kittl images to start again from.")
-  if (repository.listJobEvents(jobId).some((event) => event.eventType === SOURCE_REPLACED_EVENT)) {
-    throw new DesignSubmissionError("This design has images replaced by the owner; restarting would bring back the Kittl versions. Discard it and submit it again.")
+  if (repository.listJobEvents(jobId).some((event) => event.eventType === SOURCE_REPLACED_EVENT || event.eventType === SOURCES_REORDERED_EVENT)) {
+    throw new DesignSubmissionError("This design has images replaced or reordered by the owner; restarting would bring back the Kittl versions and order. Discard it and submit it again.")
   }
 
   const restarted = await submitClaudeDesign({
@@ -261,6 +261,37 @@ export async function restartClaudeDesignJob(jobId: string) {
 }
 
 const SOURCE_REPLACED_EVENT = "SOURCE_REPLACED"
+const SOURCES_REORDERED_EVENT = "SOURCES_REORDERED"
+
+/**
+ * Sets: cambia el orden de las imágenes (A, B, C = posición en los mockups).
+ * order: letras actuales en el nuevo orden, p. ej. ["c", "a", "b"] → la C pasa a ser A.
+ */
+export function reorderDesignSources(jobId: string, order: unknown, options: { repository?: AutomationRepository } = {}) {
+  const repository = options.repository ?? new AutomationRepository()
+  const job = repository.getJob(jobId)
+  if (!job) throw new DesignSubmissionError("Automation job not found.")
+  if (!isBundleProduct(job.productType)) throw new DesignSubmissionError("Only sets have images to reorder.")
+  if (job.status !== "PENDING_APPROVAL") throw new DesignSubmissionError("Only designs pending approval can be reordered.")
+  const slotKeys = getProductionProductContract(job.productType).source.slotKeys
+  const letters = slotKeys.map((slotKey) => sourceSlotLetter(slotKey).toLowerCase())
+  const requested = Array.isArray(order) ? order.map((item) => String(item).toLowerCase()) : []
+  if (requested.length !== letters.length || [...requested].sort().join() !== [...letters].sort().join()) {
+    throw new DesignSubmissionError(`The order must list ${letters.map((letter) => letter.toUpperCase()).join(", ")} once each.`)
+  }
+  if (requested.join() === letters.join()) return { order: letters.map((letter) => letter.toUpperCase()) }
+  const files = repository.listJobFiles(jobId)
+  for (const slotKey of slotKeys) {
+    if (!files.some((file) => file.slotKey === slotKey && file.r2Key && file.status !== "DELETED")) {
+      throw new DesignSubmissionError(`Image ${sourceSlotLetter(slotKey).toUpperCase()} is missing.`)
+    }
+  }
+  // La imagen que estaba en requested[i] pasa al slot i.
+  const mapping = Object.fromEntries(requested.map((letter, index) => [slotKeys[letters.indexOf(letter)], slotKeys[index]]))
+  repository.reassignSourceSlots(jobId, mapping)
+  repository.recordJobEvent(jobId, SOURCES_REORDERED_EVENT, `Owner reordered the set images: ${requested.join("").toUpperCase()} → ABC.`, { order: requested })
+  return { order: requested.map((letter) => letter.toUpperCase()) }
+}
 
 /**
  * El dueño sustituye una imagen de un diseño pendiente de aprobar por un archivo
@@ -295,9 +326,10 @@ export async function replaceDesignSource(
 
   const previous = repository.listJobFiles(jobId).find((file) => file.slotKey === slotKey)
   const extension = EXTENSIONS[contentType]
-  const name = bundle ? `Design-${letter}.${extension}` : `Design.${extension}`
-  const key = `production-staging/${job.productCode}/source/${name}`
   const sha256 = crypto.createHash("sha256").update(body).digest("hex")
+  // Nombre único: tras reordenar un set, «Design-A» puede ser el archivo de otro slot.
+  const name = `${bundle ? `Design-${letter}` : "Design"}-${sha256.slice(0, 10)}.${extension}`
+  const key = `production-staging/${job.productCode}/source/${name}`
   await uploadAutomationSource({ key, body, contentType, sha256 })
   repository.registerTemporarySource(jobId, {
     relativePath: `Source/${name}`,

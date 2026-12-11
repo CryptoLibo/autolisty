@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { requireOwnerApi } from "@/lib/auth/owner"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { deleteAutomationSource, getAutomationSource, uploadAutomationSource } from "@/lib/r2/automationSources"
-import { DesignSubmissionError, replaceDesignSource } from "@/lib/automation/claudeDesigns"
+import { DesignSubmissionError, reorderDesignSources, replaceDesignSource } from "@/lib/automation/claudeDesigns"
 import { getProductionProductContract } from "@/lib/automation/productContracts"
 import { isBundleProduct } from "@/lib/products"
 import { clearPngSelection, designPalette, getStoredPngSelection, storePngSelection } from "@/lib/automation/pngSelection"
@@ -204,5 +204,23 @@ export async function POST(
     }
     console.error("Source replacement failed:", error)
     return NextResponse.json({ error: error instanceof Error ? error.message : "Replacement failed." }, { status: 500 })
+  }
+}
+
+// Sets: PUT { order: ["c", "a", "b"] } cambia qué imagen va en cada posición de los mockups.
+export async function PUT(request: Request, context: { params: Promise<{ jobId: string }> }) {
+  const unauthorized = await requireOwnerApi()
+  if (unauthorized) return unauthorized
+  const { jobId } = await context.params
+  const body = await request.json().catch(() => null) as { order?: unknown } | null
+  try {
+    const result = reorderDesignSources(jobId, body?.order)
+    // La vista previa (A | B | C) cambió: se regenera en la próxima visita.
+    await Promise.all([...STORED_WIDTHS].map((width) => deleteAutomationSource(thumbnailKey(jobId, width)).catch(() => {})))
+    return NextResponse.json({ ok: true, ...result })
+  } catch (error) {
+    if (error instanceof DesignSubmissionError) return NextResponse.json({ error: error.message }, { status: 400 })
+    const message = error instanceof Error ? error.message : "Could not reorder the images."
+    return NextResponse.json({ error: message }, { status: 409 })
   }
 }
