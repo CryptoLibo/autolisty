@@ -703,7 +703,7 @@ export function AutomationWorkspace() {
                 )}
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {pendingApproval.map((job) => (
                 <ApprovalCard
                   key={job.id}

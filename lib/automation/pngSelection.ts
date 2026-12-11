@@ -13,6 +13,7 @@
 // - Pines: pin-1..3, grupos y colores distintos entre ellos (independientes del listing).
 
 import type { AutomationRepository } from "./repository"
+import { shirtColorFromName } from "./shirtColors"
 
 export const PNG_LISTING_ROLES = ["principal", "flat-1", "model-1", "grid", "lifestyle", "flat-2", "model-2"] as const
 export const PNG_PIN_ROLES = ["pin-1", "pin-2", "pin-3"] as const
@@ -37,8 +38,10 @@ export type PngCatalogItem = {
   color: string
   /** sha256 de la miniatura JPG (clave en R2: png-catalog/<sha>.jpg). */
   sha: string
-  /** Color medio de la camiseta en la miniatura. */
+  /** Color de la camiseta: por su nombre si se reconoce; si no, el medido en la miniatura. */
   rgb: [number, number, number]
+  /** false = color medido en la foto (aproximado). */
+  named?: boolean
 }
 
 export type PngCatalogGroup = {
@@ -71,7 +74,12 @@ export type StoredPngSelection = {
   catalogHash: string
   edited: boolean
   updatedAt: string
+  /** Versión del cálculo de colores con que se hizo la propuesta. */
+  colorModel?: number
 }
+
+/** 2 = colores por nombre (antes: medidos en la miniatura, poco fiables). */
+const COLOR_MODEL = 2
 
 const CATALOG_KEY = "png_mockup_catalog"
 const THUMBS_KEY = "png_mockup_catalog_thumbs"
@@ -333,9 +341,23 @@ export function getPngCatalog(repository: AutomationRepository): PngCatalog | nu
   const raw = repository.getSettingValue(CATALOG_KEY)
   if (!raw) return null
   try {
-    return JSON.parse(raw) as PngCatalog
+    return withNamedColors(JSON.parse(raw) as PngCatalog)
   } catch {
     return null
+  }
+}
+
+/** La miniatura lleva diseño y fondo: el nombre del color es más fiel que la medida. */
+export function withNamedColors(catalog: PngCatalog): PngCatalog {
+  return {
+    ...catalog,
+    groups: catalog.groups.map((group) => ({
+      ...group,
+      items: group.items.map((item) => {
+        const named = shirtColorFromName(item.color)
+        return named ? { ...item, rgb: named, named: true } : { ...item, named: false }
+      }),
+    })),
   }
 }
 
@@ -398,7 +420,9 @@ export async function ensurePngSelection(
   const catalog = getPngCatalog(repository)
   if (!catalog) return null
   const stored = getStoredPngSelection(repository, jobId)
-  if (stored && (stored.catalogHash === catalog.hash || validatePngSelection(catalog, stored.selection).length === 0)) {
+  // Propuestas hechas con el cálculo de colores anterior y no tocadas: se rehacen.
+  const outdated = stored && !stored.edited && stored.colorModel !== COLOR_MODEL
+  if (stored && !outdated && (stored.catalogHash === catalog.hash || validatePngSelection(catalog, stored.selection).length === 0)) {
     if (stored.catalogHash !== catalog.hash) {
       const refreshed = { ...stored, catalogHash: catalog.hash }
       storePngSelection(repository, jobId, refreshed)
@@ -417,6 +441,7 @@ export async function ensurePngSelection(
     catalogHash: catalog.hash,
     edited: false,
     updatedAt: new Date().toISOString(),
+    colorModel: COLOR_MODEL,
   }
   storePngSelection(repository, jobId, value)
   return value

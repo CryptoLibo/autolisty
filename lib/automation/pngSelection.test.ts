@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   hiddenShare,
+  withNamedColors,
   parsePngCatalog,
   proposePngSelection,
   validatePngSelection,
@@ -87,5 +88,15 @@ describe("PNG shirt colors", () => {
     const clash = structuredClone(ok)
     clash.roles["pin-3"].color = clash.roles["pin-1"].color
     expect(validatePngSelection(data, clash).join(" ")).toMatch(/Pin 3/)
+  })
+
+  it("uses the color name instead of the measured photo color", () => {
+    const data = catalog()
+    const greenWhite = { ...data, groups: [{ ...data.groups[0], items: [{ color: "White", sha: sha(1), rgb: [120, 160, 90] as [number, number, number] }, { color: "Heather Navy", sha: sha(2), rgb: [90, 160, 90] as [number, number, number] }, { color: "Zorblax", sha: sha(3), rgb: [1, 2, 3] as [number, number, number] }] }] }
+    const [white, heatherNavy, unknown] = withNamedColors(greenWhite).groups[0].items
+    expect(white.rgb[0]).toBeGreaterThan(240)
+    expect(white.named).toBe(true)
+    expect(heatherNavy.rgb[2]).toBeGreaterThan(heatherNavy.rgb[0])
+    expect(unknown).toMatchObject({ rgb: [1, 2, 3], named: false })
   })
 })

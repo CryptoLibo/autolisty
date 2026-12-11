@@ -76,6 +76,7 @@ export async function PUT(request: Request, context: { params: Promise<{ jobId: 
       catalogHash: catalog.hash,
       edited: body?.propose !== true,
       updatedAt: new Date().toISOString(),
+      colorModel: 2,
     })
     return NextResponse.json({ ok: true, selection })
   } catch (error) {

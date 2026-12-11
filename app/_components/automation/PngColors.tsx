@@ -23,7 +23,7 @@ const LABELS: Record<RoleId, string> = {
 const LOW = 0.3
 const GRID = 9
 
-type Item = { color: string; sha: string; rgb: [number, number, number] }
+type Item = { color: string; sha: string; rgb: [number, number, number]; named?: boolean }
 type Group = { id: string; name: string; category: string; items: Item[] }
 type Catalog = { hash: string; syncedAt: string; groups: Group[]; roles: Record<RoleId, string[]> }
 type Pick = { groupId: string; color: string }
@@ -57,7 +57,7 @@ function Tile({ item, designUrl, hidden, size = "md", selected, disabled, onClic
   )
   if (!onClick) return content
   return (
-    <button type="button" disabled={disabled} onClick={onClick} title={`${item.color}${low ? " · bajo contraste" : ""}`} className="flex flex-col items-center gap-1 text-[10px] text-neutral-300 disabled:cursor-not-allowed">
+    <button type="button" disabled={disabled} onClick={onClick} title={`${item.color}${item.named === false ? " · color aproximado (nombre no reconocido)" : ""}${low ? " · bajo contraste" : ""}`} className="flex flex-col items-center gap-1 text-[10px] text-neutral-300 disabled:cursor-not-allowed">
       {content}
       <span className="max-w-[72px] truncate">{item.color}</span>
     </button>
@@ -269,7 +269,7 @@ export function PngColors({ jobId, designUrl }: { jobId: string; designUrl: stri
           <span className="w-24 shrink-0 text-xs text-neutral-300">{LABELS[role]}</span>
           {item ? <Tile item={item} designUrl={designUrl} hidden={hidden} size="sm" /> : null}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs text-neutral-100">{pick.color}</span>
+            <span className="block truncate text-xs text-neutral-100">{pick.color}{item?.named === false ? <span className="text-neutral-500" title="Color aproximado: nombre no reconocido"> ≈</span> : null}</span>
             <span className="block truncate text-[10px] text-neutral-500">{groupsById.get(pick.groupId)?.name || pick.groupId}</span>
           </span>
           {hidden >= LOW ? <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-300">bajo contraste</span> : null}
@@ -280,7 +280,7 @@ export function PngColors({ jobId, designUrl }: { jobId: string; designUrl: stri
   }
 
   return (
-    <details className="rounded-lg border border-white/10 bg-white/[0.02] p-3" open={lowCount > 0}>
+    <details className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
       <summary className="flex cursor-pointer items-center gap-2 text-sm text-neutral-100">
         <Shirt size={15} className="text-[#eeba2b]" />
         Colores de camiseta
