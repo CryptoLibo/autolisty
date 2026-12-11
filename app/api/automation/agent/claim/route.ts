@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { requireAutomationAgent } from "@/lib/auth/automationAgent"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { bundleOptions } from "@/lib/automation/bundles"
+import { pngSelectionForJob } from "@/lib/automation/pngSelectionJob"
+import { selectionForAgent } from "@/lib/automation/pngSelection"
 import { isBundleProduct } from "@/lib/products"
 
 export const runtime = "nodejs"
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
           files: repository.listJobFiles(job.id),
           sourceUrl: `/api/automation/agent/jobs/${job.id}/source`,
           ...(isBundleProduct(job.productType) ? { bundle: bundleOptions(job.briefJson) } : {}),
+          ...(job.productType === "png_designs" ? { pngSelection: selectionForAgent(await pngSelectionForJob(repository, job)) } : {}),
         }
       : null,
   })

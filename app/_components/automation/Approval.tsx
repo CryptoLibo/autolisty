@@ -5,6 +5,7 @@ import { ChevronLeft, Loader2, Upload } from "lucide-react"
 import { isBundleProduct } from "@/lib/products"
 import { REJECT_REASONS } from "@/lib/automation/stages"
 import { parseBrief, productLabel, type QueueJob } from "./JobCard"
+import { PngColors } from "./PngColors"
 import { buttonPrimary, buttonSecondary, card } from "./ui"
 
 export type ReviewFn = (job: QueueJob, decision: "approve" | "reject", note: string | null) => Promise<boolean>
@@ -175,6 +176,7 @@ export function ApprovalCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <BriefDetails job={job} />
+        {!selecting && job.productType === "png_designs" ? <PngColors key={`${job.id}-${version}`} jobId={job.id} designUrl={`${job.sourcePreviewUrl}?w=480${version ? `&v=${version}` : ""}`} /> : null}
         {selecting ? null : <ReplaceSources job={job} onReplaced={() => setVersion(Date.now())} />}
         {selecting ? null : rejecting ? (
           <RejectPanel busy={busy} onReject={(note) => void onReview(job, "reject", note)} />
@@ -261,6 +263,7 @@ export function ApprovalFlow({ jobs, onReview, onZoom, onClose }: {
             </button>
             <div className="font-mono text-xs text-[#eeba2b]">{current.productCode}</div>
             <BriefDetails job={current} />
+            {current.productType === "png_designs" ? <PngColors key={current.id} jobId={current.id} designUrl={`${current.sourcePreviewUrl}?w=480`} /> : null}
             {rejecting ? <RejectPanel busy={busy} onReject={(note) => void review("reject", note)} /> : null}
           </div>
           <div className="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2.5 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">

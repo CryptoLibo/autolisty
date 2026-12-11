@@ -5,6 +5,7 @@ import { deleteAutomationSource, getAutomationSource, uploadAutomationSource } f
 import { DesignSubmissionError, replaceDesignSource } from "@/lib/automation/claudeDesigns"
 import { getProductionProductContract } from "@/lib/automation/productContracts"
 import { isBundleProduct } from "@/lib/products"
+import { clearPngSelection, designPalette, getStoredPngSelection, storePngSelection } from "@/lib/automation/pngSelection"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -184,6 +185,18 @@ export async function POST(
     await Promise.all([...STORED_WIDTHS].map((width) =>
       deleteAutomationSource(thumbnailKey(jobId, width)).catch(() => undefined)
     ))
+    // PNG: la paleta del diseño cambió. Sin cambios del dueño → nueva propuesta;
+    // con cambios → se conservan sus colores y solo se recalcula la paleta.
+    const repository = new AutomationRepository()
+    if (repository.getJob(jobId)?.productType === "png_designs") {
+      const stored = getStoredPngSelection(repository, jobId)
+      if (stored?.edited) {
+        const palette = await designPalette(body).catch(() => stored.palette)
+        storePngSelection(repository, jobId, { ...stored, palette, updatedAt: new Date().toISOString() })
+      } else {
+        clearPngSelection(repository, jobId)
+      }
+    }
     return NextResponse.json({ ok: true, ...result })
   } catch (error) {
     if (error instanceof DesignSubmissionError) {

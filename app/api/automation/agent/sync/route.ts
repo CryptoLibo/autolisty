@@ -4,6 +4,8 @@ import { AutomationRepository } from "@/lib/automation/repository"
 import { MediaRefreshRepository, refreshSlots } from "@/lib/automation/mediaRefresh"
 import { isBundleProduct, type ProductType } from "@/lib/products"
 import { bundleOptions } from "@/lib/automation/bundles"
+import { pngSelectionForJob } from "@/lib/automation/pngSelectionJob"
+import { selectionForAgent } from "@/lib/automation/pngSelection"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -40,7 +42,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     pipelineMode: result.pipelineMode,
-    queue: result.queue.map((job) => ({
+    queue: await Promise.all(result.queue.map(async (job) => ({
       id: job.id,
       productCode: job.productCode,
       productType: job.productType,
@@ -50,7 +52,9 @@ export async function POST(request: Request) {
       files: repository.listJobFiles(job.id).filter((file) => file.slotKey.startsWith("source:")),
       sourceUrl: `/api/automation/agent/jobs/${job.id}/source`,
       ...(isBundleProduct(job.productType) ? { bundle: bundleOptions(job.briefJson) } : {}),
-    })),
+      // PNG: colores de camiseta elegidos al aprobar (null → Autobuildy elige al azar).
+      ...(job.productType === "png_designs" ? { pngSelection: selectionForAgent(await pngSelectionForJob(repository, job)) } : {}),
+    }))),
     cleanup: result.cleanup.map((job) => ({ id: job.id, productCode: job.productCode, status: job.status })),
     newlySynced: result.assignedNow.length,
     refresh: refresh && refreshJob

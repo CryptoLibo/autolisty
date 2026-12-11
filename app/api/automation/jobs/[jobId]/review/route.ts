@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { requireOwnerApi } from "@/lib/auth/owner"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { deleteAutomationSource } from "@/lib/r2/automationSources"
+import { pngSelectionForJob } from "@/lib/automation/pngSelectionJob"
+import { clearPngSelection } from "@/lib/automation/pngSelection"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -27,6 +29,9 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
 
   try {
     const job = repository.reviewJob(jobId, decision, note)
+    // PNG: deja fijada la selección de colores (la propuesta si no se tocó).
+    if (decision === "approve") await pngSelectionForJob(repository, job)
+    else clearPngSelection(repository, jobId)
     if (decision === "reject") {
       for (const source of repository.listJobFiles(jobId).filter((file) => file.slotKey.startsWith("source:"))) {
         if (!source.r2Key || source.deletedAt) continue

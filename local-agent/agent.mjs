@@ -5,7 +5,7 @@ import path from "node:path"
 import { spawn } from "node:child_process"
 
 // Versión del agente: llega en cada latido y se ve en el Dashboard (C3). Súbela al cambiar el agente.
-const AGENT_VERSION = "1.11.0"
+const AGENT_VERSION = "1.12.0"
 const LOG_MAX_BYTES = 5 * 1024 * 1024
 const UPLOAD_CONCURRENCY = 3
 const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
@@ -215,6 +215,15 @@ function createApi(config) {
       `/api/automation/agent/jobs/${encodeURIComponent(jobId)}/files/confirm`,
       { method: "POST", body: JSON.stringify({ slotKey }) }
     ).then((result) => result.body),
+    // Catálogo de mockups PNG (colores de camiseta que se eligen al aprobar).
+    pngCatalog: (catalog) => request("/api/automation/agent/png-catalog", {
+      method: "POST",
+      body: JSON.stringify(catalog),
+    }).then((result) => result.body),
+    pngCatalogThumbs: (thumbs) => request("/api/automation/agent/png-catalog/thumbs", {
+      method: "POST",
+      body: JSON.stringify({ thumbs }),
+    }).then((result) => result.body),
     // Regeneración de medios de un listing ya terminado.
     refreshStatus: (refreshId, status, message = null, error = null) => request(
       `/api/automation/agent/refresh/${encodeURIComponent(refreshId)}/status`,
@@ -381,6 +390,8 @@ async function processJob(config, api, claimedJob, statePath, log) {
       ...(localSources.length > 1
         ? { sourcePaths: localSources.map((item) => item.localSourcePath), bundle: job.bundle || { sharedBackground: null } }
         : { sourcePath: localSources[0].localSourcePath }),
+      // PNG: colores de camiseta elegidos al aprobar en Autolisty.
+      ...(job.pngSelection ? { pngSelection: job.pngSelection } : {}),
       listingNumber: 1,
       resultPath,
     })
@@ -561,6 +572,35 @@ async function cleanupLocalListing(config, item, log) {
   await log("Local listing folder removed.", { productCode: item.productCode, status: item.status })
 }
 
+/**
+ * Sube a Autolisty el catálogo de la biblioteca de mockups PNG de este PC (grupos,
+ * colores y miniaturas). Solo sube lo que cambió. Si falla, la producción sigue
+ * igual (Autobuildy elige colores al azar para los PNG sin selección).
+ */
+async function syncPngCatalog(config, api, log) {
+  const outputDir = path.join(config.spoolRoot, "png-catalog")
+  try {
+    await fsp.rm(outputDir, { recursive: true, force: true })
+    await runProcess(config.autobuildyExecutable, ["--export-png-catalog", outputDir], log, 15)
+    const catalog = JSON.parse(await fsp.readFile(path.join(outputDir, "catalog.json"), "utf8"))
+    // Autolisty responde qué miniaturas le faltan (las ya subidas no se repiten).
+    const missing = (await api.pngCatalog(catalog)).missing || []
+    for (let index = 0; index < missing.length; index += 25) {
+      const thumbs = await Promise.all(missing.slice(index, index + 25).map(async (sha) => ({
+        sha,
+        data: (await fsp.readFile(path.join(outputDir, "thumbs", `${sha}.jpg`))).toString("base64"),
+      })))
+      await api.pngCatalogThumbs(thumbs)
+    }
+    await log("PNG mockup catalog synced.", {
+      groups: catalog.groups?.length || 0,
+      uploadedThumbnails: missing.length,
+    })
+  } catch (error) {
+    await log("PNG mockup catalog sync failed.", { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
 function shutdownWindows(log, reason) {
   return new Promise((resolve) => {
     void log("Idle time reached. Shutting down Windows in 60 seconds.", { reason })
@@ -595,6 +635,7 @@ async function main() {
 
   await log("Autolisty local agent started (local queue mode).", { agentId: config.agentId })
   await api.heartbeat("started").catch((error) => log("Start notice failed.", { error: error.message }))
+  await syncPngCatalog(config, api, log)
   try {
     while (true) {
       let processed = false
