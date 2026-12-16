@@ -234,22 +234,46 @@ export async function syncDraftFile(
   }
 }
 
+// Subir un video a Etsy tarda: el archivo viaja desde el servidor y Etsy lo procesa antes
+// de responder. Con el límite general de 30 s muchas subidas se cortaban («The operation was
+// aborted due to timeout») y el listing quedaba sin video (revisión del 16/dic/2026).
+const VIDEO_UPLOAD_TIMEOUT_MS = 300_000
+
+/** Número de videos que tiene el listing en Etsy (null si no se pudo leer). */
+export async function countListingVideos(token: DraftRef["token"], listingId: DraftRef["listingId"]) {
+  const response = await etsyFetch(`/application/listings/${listingId}/videos`, token)
+  if (response.status === 404) return 0
+  if (!response.ok) return null
+  const data = await response.json().catch(() => ({})) as { count?: number; results?: unknown[] }
+  return Array.isArray(data.results) ? data.results.length : Number(data.count ?? 0)
+}
+
 /** Sube el video del listing (Etsy admite 1 por la API de listings). */
 export async function syncDraftVideo(
   { token, shopId, listingId }: DraftRef,
   input: { url: string; name: string }
 ) {
+  // Si un intento anterior llegó a Etsy aunque no recibimos respuesta, no se duplica.
+  if (((await countListingVideos(token, listingId)) ?? 0) > 0) return
   const asset = await fetchAsset(input.url)
   const form = new FormData()
-  form.append("video", new Blob([new Uint8Array(asset.fileBuffer)], { type: asset.contentType }), input.name)
+  form.append("video", new Blob([new Uint8Array(asset.fileBuffer)], { type: asset.contentType || "video/mp4" }), input.name)
   form.append("name", input.name)
-  const response = await etsyFetch(`/application/shops/${shopId}/listings/${listingId}/videos`, token, {
-    method: "POST",
-    body: form,
-  })
+  let response: Response
+  try {
+    response = await etsyFetch(`/application/shops/${shopId}/listings/${listingId}/videos`, token, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(VIDEO_UPLOAD_TIMEOUT_MS),
+    })
+  } catch (error) {
+    // Sin respuesta: puede que Etsy sí lo haya recibido. Se comprueba antes de dar error.
+    if (((await countListingVideos(token, listingId)) ?? 0) > 0) return
+    throw new Error(`Failed while uploading the Etsy listing video (${(asset.fileBuffer.length / 1_048_576).toFixed(1)} MB): ${error instanceof Error ? error.message : "no response"}`)
+  }
   if (!response.ok) {
     const message = await response.text().catch(() => "")
-    throw new Error(`Failed while uploading the Etsy listing video (HTTP ${response.status}): ${message.slice(0, 300)}`)
+    throw new Error(`Failed while uploading the Etsy listing video (HTTP ${response.status}, ${(asset.fileBuffer.length / 1_048_576).toFixed(1)} MB): ${message.slice(0, 300)}`)
   }
 }
 

@@ -22,6 +22,7 @@ export type McpToolHandlers = {
   getSalesByListing?: (input: { period?: "7d" | "30d" | "90d"; limit?: number }) => Promise<unknown> | unknown
   getRenewalReview?: (input: { days?: number }) => Promise<unknown> | unknown
   renewListings?: (input: { listingIds: number[] }) => Promise<unknown> | unknown
+  repairListingVideos?: (input: { productCodes?: string[]; dryRun: boolean; ownerApproved?: boolean }) => Promise<unknown> | unknown
   viewListingImages?: (input: { productCode?: unknown; ranks?: unknown }) => Promise<{ productCode: string; images: Array<{ rank: number; mimeType: string; data: string }> }>
   saveReviewReport?: (input: Record<string, unknown>) => Promise<unknown> | unknown
   listReviewReports?: (input: { limit?: number }) => Promise<unknown> | unknown
@@ -245,6 +246,21 @@ export const MCP_TOOLS = [
       properties: { days: { type: "integer", minimum: 7, maximum: 62, description: "Window for 'expiring soon'. Default 31." } },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "repair_listing_videos",
+    title: "Find and fix automation listings without video",
+    description:
+      "Checks on Etsy which listings made by the automation have no video (drafts waiting for review and published ones). dryRun=true (default) only reports them. With dryRun=false and ownerApproved=true it uploads the video already stored in R2 (no Automaty, no new render) to each listing that lacks it. Optional productCodes narrows it; otherwise all automation listings are checked (one Etsy call each).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        productCodes: { type: "array", items: { type: "string" }, maxItems: 300 },
+        dryRun: { type: "boolean", description: "Default true: report only." },
+        ownerApproved: { type: "boolean", description: "Required (true) to upload: only if the owner approved it in the conversation." },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "renew_listings",
@@ -495,6 +511,14 @@ export async function handleMcpMessage(message: unknown, tools: McpToolHandlers)
         if (call.name === "get_renewal_review" && tools.getRenewalReview) {
           const days = args.days === undefined ? 31 : Math.max(7, Math.min(62, Math.trunc(Number(args.days)) || 31))
           return result(id, toolResult({ renewals: await tools.getRenewalReview({ days }) }))
+        }
+        if (call.name === "repair_listing_videos" && tools.repairListingVideos) {
+          const productCodes = Array.isArray(args.productCodes)
+            ? args.productCodes.map(String).filter((code) => /^LBCreaStudio-[A-Z0-9]{6}$/.test(code)).slice(0, 300)
+            : undefined
+          return result(id, toolResult({ videos: await tools.repairListingVideos({
+            productCodes, dryRun: args.dryRun !== false, ownerApproved: args.ownerApproved === true,
+          }) }))
         }
         if (call.name === "renew_listings" && tools.renewListings) {
           if (args.ownerApproved !== true) throw new Error("Renewing needs the owner's explicit approval (ownerApproved=true).")

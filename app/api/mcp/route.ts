@@ -18,6 +18,7 @@ import { getAutomationDatabase } from "@/lib/automation/db/database"
 import { getFreshToken } from "@/lib/integrations/tokenSession"
 import { getPrimaryShop } from "@/lib/etsy/listings"
 import { getRenewalReview, renewExpiredListings } from "@/lib/etsy/renewal"
+import { repairListingVideos } from "@/lib/automation/videoRepair"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -84,6 +85,12 @@ export async function POST(request: Request) {
       const { token, shopId } = await etsyShop()
       return getRenewalReview({ database: getAutomationDatabase(), token, shopId, days: input.days })
     },
+    repairListingVideos: async (input) => repairListingVideos(input, {
+      repository: new AutomationRepository(),
+      getEtsyToken: () => getFreshToken("etsy"),
+      getShopId: async (token) => Number((await getPrimaryShop(token)).shop_id),
+      publicUrl: (key) => `${String(process.env.R2_PUBLIC_URL || "").replace(/\/+$/, "")}/${key}`,
+    }),
     renewListings: async (input) => {
       const { token, shopId } = await etsyShop()
       const database = getAutomationDatabase()
