@@ -14,6 +14,12 @@ import { getSellerTaxonomyProperties } from "@/lib/etsy/attributes"
 import { getPrimaryShop, getShopListing } from "@/lib/etsy/listings"
 import { normalizeProductType } from "@/lib/products"
 import { shouldGenerateEtsyAttribute } from "./attributeRules"
+import {
+  expandTruncatedTags,
+  fillDescriptionTemplate,
+  researchPhrases,
+  stripSubjectWordsFromTitle,
+} from "./seoGuards"
 
 
 const client = new OpenAI({
@@ -717,6 +723,11 @@ async function fitTitleToWordLimit(rawTitle: string, productConfig: ProductConfi
   const maxWords = productConfig?.title_rules?.word_rules?.max_words ?? 15
   const suffixWords = suffix.replace(/[()|]/g, "").split(/\s+/).filter(Boolean).length
   const target = maxWords - suffixWords
+  const minWords = productConfig?.title_rules?.word_rules?.min_words ?? 0
+  const minTarget = Math.max(1, minWords - suffixWords)
+  if (title && minWords > 0 && titlePrefixWordCount(title, suffix) < minTarget) {
+    return lengthenTitle(title, suffix, minTarget, target)
+  }
   if (!title || titlePrefixWordCount(title, suffix) <= target) return title
   try {
     const response = await createResponse({
@@ -740,6 +751,38 @@ Rules: exactly ${target} words before the final "${suffix}" (which must stay exa
     }
   } catch (error) {
     console.warn("[seo] title shortening failed; using mechanical trim:", error instanceof Error ? error.message : error)
+  }
+  return title
+}
+
+/**
+ * Títulos cortos (Frame TV salía con 12 palabras de un rango 13-14): se pide a la IA que
+ * añada una frase de búsqueda completa y coherente, sin repetir raíces. Si no lo logra,
+ * queda el título original.
+ */
+async function lengthenTitle(title: string, suffix: string, minTarget: number, maxTarget: number) {
+  try {
+    const response = await createResponse({
+      model: "gpt-5.4-mini",
+      temperature: 0.2,
+      input: [
+        {
+          role: "system",
+          content: [{
+            type: "input_text",
+            text: `You lengthen Etsy listing titles. Return ONLY the new title.
+Rules: between ${minTarget} and ${maxTarget} words before the final "${suffix}" (which must stay exactly as is at the end); keep every existing block and the first block (the main search phrase) exactly as it is; add one complete, natural phrase that a buyer would really search (style, mood, room or season of the artwork), never filler like "Beautiful" or "Perfect"; never repeat a word or word root already in the title; separate blocks with a comma where the phrase needs it; Title Case.`,
+          }],
+        },
+        { role: "user", content: [{ type: "input_text", text: title }] },
+      ],
+    })
+    const longer = cleanText(response.output_text || "").replace(/^["']|["']$/g, "")
+    const count = longer ? titlePrefixWordCount(longer, suffix) : 0
+    const firstBlock = title.split(",")[0].trim().toLowerCase()
+    if (count >= minTarget && count <= maxTarget && longer.toLowerCase().startsWith(firstBlock)) return longer
+  } catch (error) {
+    console.warn("[seo] title lengthening failed; keeping the short title:", error instanceof Error ? error.message : error)
   }
   return title
 }
@@ -955,7 +998,7 @@ const ATTRIBUTE_SYNONYM_GROUPS = [
   ["celestial", "sun", "moon", "star", "stars", "rainbow", "cloud", "clouds", "sky"],
   ["minimalist", "minimal", "simple", "clean", "neutral"],
   ["contemporary", "modern", "abstract", "geometric", "graphic"],
-  ["rustic", "farmhouse", "country", "vintage", "primitive"],
+  ["rustic", "farmhouse", "country", "primitive"],
   ["bohemian", "boho", "eclectic"],
 ]
 
@@ -981,12 +1024,22 @@ const HOME_STYLE_OPTION_BOOSTS: Array<{
   },
   {
     optionWords: ["country", "farmhouse"],
-    evidenceWords: ["country", "farmhouse", "rustic", "vintage", "cottage"],
+    evidenceWords: ["country", "farmhouse", "cottage", "pastoral", "barn", "farm", "meadow"],
     boost: 8,
   },
   {
+    optionWords: ["lodge"],
+    evidenceWords: ["lodge", "cabin", "woodland", "wildlife", "deer", "elk", "moose", "bear", "pine", "snowy", "mountain", "hunting"],
+    boost: 10,
+  },
+  {
+    optionWords: ["victorian"],
+    evidenceWords: ["victorian", "baroque", "gilded", "ornate", "antique", "old master", "renaissance", "regency", "edwardian"],
+    boost: 10,
+  },
+  {
     optionWords: ["rustic", "primitive"],
-    evidenceWords: ["rustic", "primitive", "folk", "vintage", "weathered", "handmade"],
+    evidenceWords: ["rustic", "primitive", "folk", "weathered", "handmade", "distressed"],
     boost: 8,
   },
   {
@@ -1396,6 +1449,81 @@ function normalizeKeywords5(
   return normalized
 }
 
+const NEUTRAL_COLOR_FALLBACK = ["beige", "white", "brown", "gray", "grey", "black"]
+
+/** Paleta de la IA (analysis.color_palette), en su orden, para elegir colores de Etsy. */
+function paletteFromEvidence(evidence: unknown[]) {
+  for (const item of evidence) {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const palette = (item as Record<string, unknown>).color_palette
+      if (Array.isArray(palette)) return palette.map((entry) => cleanText(entry).toLowerCase()).filter(Boolean)
+    }
+  }
+  return []
+}
+
+/**
+ * Primary color, Secondary color y Home style nunca quedan vacíos (revisión de drafts, 16/dic/2026):
+ * si la IA no los devolvió, se eligen de la paleta y de la evidencia del diseño.
+ */
+function fillRequiredStyleAndColors(
+  result: EtsyAttributeSelection[],
+  optionSets: EtsyAttributePromptOption[],
+  evidence: unknown[],
+  evidenceTokens: Set<string>
+) {
+  const has = (name: string) => result.some((selection) => normalizeAttributeName(selection.displayName) === name)
+  const push = (optionSet: EtsyAttributePromptOption, option: EtsyAttributePromptOption["options"][number]) => {
+    result.push({
+      propertyId: optionSet.property_id,
+      displayName: optionSet.display_name,
+      valueIds: [option.value_id],
+      values: [option.name],
+      scaleId: option.scale_id ? Number(option.scale_id) : null,
+    })
+  }
+  const palette = paletteFromEvidence(evidence)
+
+  for (const name of ["primary color", "secondary color"]) {
+    const optionSet = optionSets.find((item) => normalizeAttributeName(item.display_name) === name)
+    if (!optionSet || has(name)) continue
+    const taken = new Set(
+      result
+        .filter((selection) => normalizeAttributeName(selection.displayName).endsWith(" color"))
+        .flatMap((selection) => selection.valueIds)
+    )
+    const available = optionSet.options.filter((option) => !taken.has(option.value_id))
+    const fromPalette = palette
+      .map((color) => available.find((option) => color.split(/[\s-]+/).includes(normalizeAttributeName(option.name))))
+      .find(Boolean)
+    const fromNeutral = NEUTRAL_COLOR_FALLBACK
+      .map((color) => available.find((option) => normalizeAttributeName(option.name) === color))
+      .find(Boolean)
+    const chosen = fromPalette || fromNeutral || available[0]
+    if (chosen) push(optionSet, chosen)
+  }
+
+  const homeStyleSet = optionSets.find((item) => normalizeAttributeName(item.display_name) === "home style")
+  if (homeStyleSet && !has("home style") && homeStyleSet.options.length > 0) {
+    const ranked = homeStyleSet.options
+      .map((option, index) => {
+        let score = scoreAttributeOption(option.name, evidenceTokens) * 10
+        const optionWords = optionWordRoots(option.name)
+        for (const boost of HOME_STYLE_OPTION_BOOSTS) {
+          const optionMatches = boost.optionWords.map(wordRoot).some((word) => optionWords.includes(word))
+          const evidenceMatches = boost.evidenceWords.map(wordRoot).some((word) => evidenceTokens.has(word))
+          if (optionMatches && evidenceMatches) score += boost.boost
+        }
+        return { option, index, score }
+      })
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+    const best = ranked[0].score > 0
+      ? ranked[0].option
+      : homeStyleSet.options.find((option) => normalizeAttributeName(option.name) === "contemporary") || ranked[0].option
+    push(homeStyleSet, best)
+  }
+}
+
 function normalizeEtsyAttributeSelections(
   rawSelections: unknown,
   optionSets: EtsyAttributePromptOption[],
@@ -1487,6 +1615,8 @@ function normalizeEtsyAttributeSelections(
     }
   }
 
+  fillRequiredStyleAndColors(result, optionSets, evidence, evidenceTokens)
+
   if (subjectOptionSet && !hasSubject) {
     const finalOptions = fillSubjectOptions([], subjectOptionSet, evidenceTokens)
     if (finalOptions.length > 0) {
@@ -1510,7 +1640,8 @@ function normalizeEtsyAttributeSelections(
   return result
 }
 
-function fillTemplate(template: string, keywords5: string[]) {
+function fillTemplate(template: string, keywords5: string[], productType = "") {
+  if (productType) return fillDescriptionTemplate(template, keywords5, productType)
   let output = template
 
   for (let i = 0; i < 5; i++) {
@@ -1571,6 +1702,7 @@ async function fillMissingAltTexts({
               type: "input_text",
               text: `You write Etsy image alt text for one listing photo of a digital art product.
 Describe exactly what THIS image shows (scene, artwork, any visible text or layout such as a size guide, a features panel or an artwork preview), naturally including the main search phrase of the listing once.
+The photo at position 2 is the Artwork Preview: a flat, straight-on view of the final digital file itself, with no room, wall, frame, furniture or hands. Its alt text must describe only the artwork as a flat preview of the downloadable file, never a room scene.
 ${minAlt}-${maxAlt} characters, one or two plain sentences, no quotes, no hashtags, no emojis, do not start with "Image of" or "Picture of".
 Return only the alt text.`,
             }],
@@ -1650,6 +1782,7 @@ STRICT RULES
 - Use complete sentences or one coherent sentence only.
 - Keep the original image id and position exactly.
 - Preserve image-specific differences such as framed mockup, room scene, promo graphic, size guide, or tabletop styling.
+- The photo at position 2 is the Artwork Preview: a flat, straight-on view of the final digital file itself, with no room, wall, frame, furniture or hands. Its alt text must describe only the artwork as a flat preview of the downloadable file, never a room scene.
 
 OUTPUT
 - Return ONLY valid JSON.
@@ -1934,6 +2067,7 @@ ETSY ATTRIBUTE STRATEGY
 
 ALT TEXT STRATEGY
 - Analyze each mockup independently.
+- The photo at position 2 is the Artwork Preview: a flat, straight-on view of the final digital file itself, with no room, wall, frame, furniture or hands. Its alt text must describe only the artwork as a flat preview of the downloadable file, never a room scene.
 - Describe what is actually visible in that image first.
 - Use listing keywords only when they fit naturally.
 - Keep each alt text unique and image-specific.
@@ -2085,14 +2219,15 @@ Return JSON in this exact shape:
       productConfig?.title_rules?.word_rules?.max_words ?? 15,
       productConfig?.title_rules?.word_rules?.max_characters ?? 140
     )
+    const rawTags = Array.isArray(parsed.tags_13) ? parsed.tags_13.map((tag: unknown) => cleanText(tag)) : []
     const tags = normalizeTags(
-      parsed.tags_13,
+      expandTruncatedTags(rawTags, researchPhrases(body.keywordResearch), productConfig.tag_rules.max_characters),
       productConfig.tag_rules.max_tags,
       productConfig.tag_rules.max_characters
     )
     const keywords5 = normalizeKeywords5(parsed.description_keywords_5, titleComponents, productConfig, title)
     const description = appendListingId(
-      fillTemplate(descriptionTemplate, keywords5),
+      fillTemplate(descriptionTemplate, keywords5, productType),
       listingId
     )
     const etsyAttributes = normalizeEtsyAttributeSelections(
@@ -2133,14 +2268,14 @@ Return JSON in this exact shape:
       mediaDrafts,
     })
 
-    const polishedTitle = normalizeTitle(
+    const polishedTitle = stripSubjectWordsFromTitle(normalizeTitle(
       await fitTitleToWordLimit(polished.title, productConfig),
       productConfig,
       titleComponents,
       productConfig?.title_rules?.word_rules?.min_words ?? 13,
       productConfig?.title_rules?.word_rules?.max_words ?? 15,
       productConfig?.title_rules?.word_rules?.max_characters ?? 140
-    )
+    ))
 
     const finalMedia = await fillMissingAltTexts({
       productConfig,

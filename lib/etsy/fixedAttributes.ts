@@ -5,9 +5,10 @@
 // Los 5 archivos de wall art son la misma obra en 5 proporciones: 1 pieza (decisión del propietario).
 export const FIXED_ETSY_ATTRIBUTES: Record<string, Record<string, string[]>> = {
   vertical_wall_art: { "Aspect ratio": ["2:3", "3:4", "4:5", "11:14", "5:7 (ISO ratio)"], "Number of pieces included": ["1"] },
-  nursery_wall_art: { "Aspect ratio": ["2:3", "3:4", "4:5", "11:14", "5:7 (ISO ratio)"], "Number of pieces included": ["1"] },
+  // Occasion = Baby shower en nursery (decisión del propietario, 16/dic/2026).
+  nursery_wall_art: { "Aspect ratio": ["2:3", "3:4", "4:5", "11:14", "5:7 (ISO ratio)"], "Number of pieces included": ["1"], Occasion: ["Baby shower"] },
   // Sets de 3 láminas distintas: 3 piezas.
-  nursery_bundle: { "Aspect ratio": ["2:3", "3:4", "4:5", "11:14", "5:7 (ISO ratio)"], "Number of pieces included": ["3"] },
+  nursery_bundle: { "Aspect ratio": ["2:3", "3:4", "4:5", "11:14", "5:7 (ISO ratio)"], "Number of pieces included": ["3"], Occasion: ["Baby shower"] },
   // horizontal_wall_art: sin Aspect ratio (Etsy solo tiene proporciones verticales; decisión del propietario).
   horizontal_wall_art: { "Number of pieces included": ["1"] },
   frame_tv_art: { "Aspect ratio": ["16:9"], "Number of pieces included": ["1"] },

@@ -981,6 +981,23 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    // Política de renovación (16/dic/2026): decisiones aprobadas por el propietario en
+    // «Vencen este mes», para saber si un listing B mejoró en el ciclo siguiente.
+    version: 29,
+    sql: `
+      CREATE TABLE IF NOT EXISTS listing_renewal_decisions (
+        listing_id INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        action TEXT NOT NULL,
+        views INTEGER NOT NULL,
+        favorites INTEGER NOT NULL,
+        sales INTEGER NOT NULL,
+        decided_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_renewal_decisions_listing ON listing_renewal_decisions(listing_id, decided_at);
+    `,
+  },
 ] as const
 
 export function runAutomationMigrations(database: Database.Database, upToVersion = AUTOMATION_SCHEMA_VERSION) {

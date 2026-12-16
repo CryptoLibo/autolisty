@@ -14,6 +14,10 @@ import { publishListingDraft } from "@/lib/automation/publishListing"
 import { requestMediaRefresh } from "@/lib/automation/mediaRefresh"
 import { AutomationRepository } from "@/lib/automation/repository"
 import { notifyOwner } from "@/lib/notifications/webPush"
+import { getAutomationDatabase } from "@/lib/automation/db/database"
+import { getFreshToken } from "@/lib/integrations/tokenSession"
+import { getPrimaryShop } from "@/lib/etsy/listings"
+import { getRenewalReview } from "@/lib/etsy/renewal"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -69,6 +73,12 @@ export async function POST(request: Request) {
     getStatus: () => getProductionStatus(),
     listFeedback: (input) => listFeedback(input),
     getSalesByListing: (input) => getSalesByListing(input),
+    listExpiringListings: async (input) => {
+      const token = await getFreshToken("etsy")
+      if (!token) throw new Error("Etsy is not connected in Autolisty.")
+      const shop = await getPrimaryShop(token)
+      return getRenewalReview({ database: getAutomationDatabase(), token, shopId: Number(shop.shop_id), days: input.days })
+    },
     viewListingImages: (input) => getListingImages(input),
     saveReviewReport: async (input) => {
       const report = new ReviewReportStore().save(parseReviewReport(input))

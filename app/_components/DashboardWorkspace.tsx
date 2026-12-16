@@ -7,16 +7,17 @@ import type { getCatalogSnapshot } from "@/lib/dashboard/etsy-catalog"
 import { ProductionTrend, StatusDonut } from "./dashboard/DashboardCharts"
 import { EtsySalesPanel, type Sales } from "./dashboard/EtsySalesPanel"
 import { FinancePanel } from "./dashboard/FinancePanel"
+import { RenewalPanel } from "./dashboard/RenewalPanel"
 import { PinterestAnalyticsPanel, pinterestIssueText, type PinterestSnapshot } from "./dashboard/PinterestAnalyticsPanel"
 import { AdvertisingPanel, TrafficPanel, type AdvertisingData, type TrafficData } from "./dashboard/TrafficAdvertisingPanels"
 import { IntelligenceOverview, type Intelligence } from "./dashboard/IntelligenceOverview"
 import { DashboardHome } from "./dashboard/DashboardHome"
 import { LoadingPanel, MetricTile, SectionHeading, SourceBadge } from "./dashboard/DashboardPrimitives"
 
-type Section = "overview" | "sales" | "costs" | "traffic" | "advertising" | "pinterest" | "operations"
+type Section = "overview" | "sales" | "renewals" | "costs" | "traffic" | "advertising" | "pinterest" | "operations"
 type Catalog = ReturnType<typeof getCatalogSnapshot>
 const sections: Array<{ id: Section; label: string }> = [
-  { id: "overview", label: "Resumen" }, { id: "sales", label: "Ventas" },
+  { id: "overview", label: "Resumen" }, { id: "sales", label: "Ventas" }, { id: "renewals", label: "Vencen este mes" },
   { id: "costs", label: "Gastos" }, { id: "traffic", label: "Tráfico" },
   { id: "advertising", label: "Publicidad" }, { id: "pinterest", label: "Pinterest" },
   { id: "operations", label: "Operaciones" },
@@ -283,6 +284,7 @@ export function DashboardWorkspace({ onOpenAutomation }: { onOpenAutomation: () 
     </div>}
     {section === "sales" && <div className="space-y-8"><EtsySalesPanel sales={currentSales} syncing={syncingSales} onSync={syncSales} />
       <CatalogSection catalog={currentCatalog} syncing={syncing} onSync={syncCatalog} /></div>}
+    {section === "renewals" && <RenewalPanel />}
     {section === "costs" && <FinancePanel period={period} />}
     {section === "pinterest" && <PinterestAnalyticsPanel data={currentPinterest} syncing={syncingPinterest} onSync={syncPinterest} />}
     {section === "traffic" && <TrafficPanel data={traffic?.period===period?traffic:null} onSave={saveTraffic} saving={savingTraffic}

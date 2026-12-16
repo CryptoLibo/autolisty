@@ -20,6 +20,7 @@ export type McpToolHandlers = {
   getStatus?: () => Promise<unknown> | unknown
   listFeedback?: (input: { sinceDays?: number; limit?: number }) => Promise<unknown> | unknown
   getSalesByListing?: (input: { period?: "7d" | "30d" | "90d"; limit?: number }) => Promise<unknown> | unknown
+  listExpiringListings?: (input: { days?: number }) => Promise<unknown> | unknown
   viewListingImages?: (input: { productCode?: unknown; ranks?: unknown }) => Promise<{ productCode: string; images: Array<{ rank: number; mimeType: string; data: string }> }>
   saveReviewReport?: (input: Record<string, unknown>) => Promise<unknown> | unknown
   listReviewReports?: (input: { limit?: number }) => Promise<unknown> | unknown
@@ -232,6 +233,17 @@ export const MCP_TOOLS = [
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "list_expiring_listings",
+    title: "Listings that expire soon (renewal policy)",
+    description:
+      "Active listings that expire in the next days, plus seasonal listings out of their window, each classified with the owner's renewal policy (A winner: renew; B signals: optimize SEO and one more cycle; C no signals: let expire; D seasonal: active only in season) with views, favorites, synced sales and the reason. Read-only: the owner approves every change in Autolisty (Dashboard → Vencen este mes).",
+    inputSchema: {
+      type: "object",
+      properties: { days: { type: "integer", minimum: 7, maximum: 62, description: "Default 31." } },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "view_listing_images",
@@ -463,6 +475,10 @@ export async function handleMcpMessage(message: unknown, tools: McpToolHandlers)
           const period = args.period === "7d" || args.period === "90d" ? args.period : "30d"
           const limit = args.limit === undefined ? undefined : Number(args.limit)
           return result(id, toolResult({ sales: await tools.getSalesByListing({ period, limit }) }))
+        }
+        if (call.name === "list_expiring_listings" && tools.listExpiringListings) {
+          const days = args.days === undefined ? 31 : Math.max(7, Math.min(62, Math.trunc(Number(args.days)) || 31))
+          return result(id, toolResult({ renewals: await tools.listExpiringListings({ days }) }))
         }
         if (call.name === "edit_listing") {
           return result(id, toolResult({ edit: await tools.editListing(args) }))

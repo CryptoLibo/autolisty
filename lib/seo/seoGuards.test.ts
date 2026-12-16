@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest"
+import {
+  ensureCountableKeyword,
+  expandTruncatedTags,
+  fillDescriptionTemplate,
+  researchPhrases,
+  stripSubjectWordsFromTitle,
+} from "./seoGuards"
+
+const research = `Primary keyword: "vintage farm nursery" (5400 searches/month)
+Secondary keyword: "transportation set" (900 searches/month)
+Tag candidate: "nursery gallery wall" (1200 searches/month)
+Tag candidate: "farm animal nursery prints for boys room" (10 searches/month)`
+
+describe("researchPhrases", () => {
+  it("reads primary, secondary and tag candidate phrases", () => {
+    expect(researchPhrases(research)).toEqual([
+      "vintage farm nursery",
+      "transportation set",
+      "nursery gallery wall",
+      "farm animal nursery prints for boys room",
+    ])
+  })
+})
+
+describe("expandTruncatedTags", () => {
+  it("uses the full research phrase when the model cut it but it fits", () => {
+    const phrases = researchPhrases(research)
+    expect(expandTruncatedTags(["vintage farm", "transport set", "barn print"], phrases)).toEqual([
+      "vintage farm nursery",
+      "transportation set",
+      "barn print",
+    ])
+  })
+  it("never expands into a phrase over 20 characters or one already used", () => {
+    const phrases = researchPhrases(research)
+    expect(expandTruncatedTags(["farm animal", "nursery gallery wall", "nursery gallery"], phrases)).toEqual([
+      "farm animal",
+      "nursery gallery wall",
+      "nursery gallery",
+    ])
+  })
+})
+
+describe("stripSubjectWordsFromTitle", () => {
+  it("removes Etsy subject option words from later blocks", () => {
+    expect(stripSubjectWordsFromTitle("Woodland Fox Print, Watercolor Plants Trees Wall Art, Nursery Decor | (Digital Download)"))
+      .toBe("Woodland Fox Print, Watercolor Wall Art, Nursery Decor | (Digital Download)")
+  })
+  it("keeps them in the first block and when they are the real subject", () => {
+    const title = "Pine Trees Print, Snowy Trees Wall Art, Cabin Decor | (Digital Download)"
+    expect(stripSubjectWordsFromTitle(title)).toBe(title)
+  })
+})
+
+describe("description keywords", () => {
+  it("gives each slot a countable noun", () => {
+    expect(ensureCountableKeyword("duck nursery decor", "nursery_wall_art")).toBe("duck nursery print")
+    expect(ensureCountableKeyword("vintage bird paintings", "vertical_wall_art")).toBe("vintage bird painting")
+    expect(ensureCountableKeyword("winter cardinal wall art", "vertical_wall_art")).toBe("winter cardinal print")
+    expect(ensureCountableKeyword("garden nursery prints", "nursery_bundle")).toBe("garden nursery print set")
+    expect(ensureCountableKeyword("retirement shirt", "png_designs")).toBe("retirement shirt design")
+    expect(ensureCountableKeyword("winter forest frame tv art", "frame_tv_art")).toBe("winter forest frame tv artwork")
+  })
+
+  it("fills articles and capitalizes the header keyword", () => {
+    const template = "✨ KEYWORD_1 | Art\nthis beautiful KEYWORD_2\nlooking for A_KEYWORD_4 that\na high-quality KEYWORD_5 that"
+    const out = fillDescriptionTemplate(
+      template,
+      ["vintage cardinal bird", "red cardinal painting", "x", "antique bird print", "winter bird decor"],
+      "vertical_wall_art"
+    )
+    expect(out).toBe("✨ Vintage Cardinal Bird | Art\nthis beautiful red cardinal painting\nlooking for an antique bird print that\na high-quality winter bird print that")
+  })
+})
