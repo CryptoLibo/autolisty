@@ -17,7 +17,7 @@ import { notifyOwner } from "@/lib/notifications/webPush"
 import { getAutomationDatabase } from "@/lib/automation/db/database"
 import { getFreshToken } from "@/lib/integrations/tokenSession"
 import { getPrimaryShop } from "@/lib/etsy/listings"
-import { getRenewalReview } from "@/lib/etsy/renewal"
+import { getRenewalReview, renewExpiredListings } from "@/lib/etsy/renewal"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -25,6 +25,13 @@ export const dynamic = "force-dynamic"
 // Conector MCP de Autolisty para Claude. Autenticación: cabecera
 // "Authorization: Bearer <token>" configurada en el conector (mismo token que
 // /api/claude/*; el servidor solo guarda su SHA-256 en CLAUDE_API_TOKEN_SHA256).
+
+async function etsyShop() {
+  const token = await getFreshToken("etsy")
+  if (!token) throw new Error("Etsy is not connected in Autolisty.")
+  const shop = await getPrimaryShop(token)
+  return { token, shopId: Number(shop.shop_id) }
+}
 
 function unauthorized(request: Request) {
   console.warn("[mcp] rejected request", request.method, JSON.stringify(describeClaudeAuthAttempt(request)))
@@ -73,11 +80,21 @@ export async function POST(request: Request) {
     getStatus: () => getProductionStatus(),
     listFeedback: (input) => listFeedback(input),
     getSalesByListing: (input) => getSalesByListing(input),
-    listExpiringListings: async (input) => {
-      const token = await getFreshToken("etsy")
-      if (!token) throw new Error("Etsy is not connected in Autolisty.")
-      const shop = await getPrimaryShop(token)
-      return getRenewalReview({ database: getAutomationDatabase(), token, shopId: Number(shop.shop_id), days: input.days })
+    getRenewalReview: async (input) => {
+      const { token, shopId } = await etsyShop()
+      return getRenewalReview({ database: getAutomationDatabase(), token, shopId, days: input.days })
+    },
+    renewListings: async (input) => {
+      const { token, shopId } = await etsyShop()
+      const database = getAutomationDatabase()
+      // Categoría y señales actuales para el registro (lo que el propietario vio al aprobar).
+      const review = await getRenewalReview({ database, token, shopId })
+      const known = new Map(review.expired.items.map((item) => [item.listingId, item]))
+      const items = input.listingIds.map((listingId) => {
+        const item = known.get(listingId)
+        return { listingId, category: item?.category ?? "?", views: item?.views ?? 0, favorites: item?.favorites ?? 0, sales: item?.sales ?? 0 }
+      })
+      return renewExpiredListings({ database, token, shopId, items })
     },
     viewListingImages: (input) => getListingImages(input),
     saveReviewReport: async (input) => {

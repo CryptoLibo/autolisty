@@ -2,12 +2,12 @@ import { requireOwnerApi } from "@/lib/auth/owner"
 import { getAutomationDatabase } from "@/lib/automation/db/database"
 import { getFreshToken } from "@/lib/integrations/tokenSession"
 import { getPrimaryShop } from "@/lib/etsy/listings"
-import { applyRenewalDecision, getRenewalReview, recordRenewalDecision } from "@/lib/etsy/renewal"
+import { getRenewalReview, renewExpiredListings } from "@/lib/etsy/renewal"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-// «Vencen este mes»: lectura (GET) y decisiones aprobadas por el propietario (POST).
+// «Vencen este mes»: lectura (GET) y renovación en bloque de expirados aprobados por el propietario (POST).
 
 async function etsyContext() {
   const token = await getFreshToken("etsy")
@@ -29,9 +29,6 @@ export async function GET(request: Request) {
   }
 }
 
-const ETSY_ACTIONS = new Set(["auto_renew_off", "auto_renew_on", "deactivate"])
-const RECORD_ONLY = new Set(["renew", "optimize"])
-
 export async function POST(request: Request) {
   const unauthorized = await requireOwnerApi()
   if (unauthorized) return unauthorized
@@ -39,30 +36,22 @@ export async function POST(request: Request) {
   if (origin && new URL(origin).host !== request.headers.get("host")) {
     return Response.json({ error: "Origen no permitido." }, { status: 403 })
   }
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null
-  const input = {
-    listingId: Number(body?.listingId),
-    action: String(body?.action ?? ""),
-    category: String(body?.category ?? "").slice(0, 8),
-    views: Number(body?.views ?? 0) || 0,
-    favorites: Number(body?.favorites ?? 0) || 0,
-    sales: Number(body?.sales ?? 0) || 0,
-  }
-  if (!Number.isSafeInteger(input.listingId) || input.listingId <= 0) return Response.json({ error: "listingId inválido." }, { status: 400 })
-  const database = getAutomationDatabase()
-  try {
-    if (RECORD_ONLY.has(input.action)) {
-      recordRenewalDecision(database, input)
-      return Response.json({ listingId: input.listingId, action: input.action, etsyChanged: false })
+  const body = await request.json().catch(() => null) as { items?: unknown } | null
+  const items = (Array.isArray(body?.items) ? body.items : []).map((raw) => {
+    const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
+    return {
+      listingId: Number(item.listingId),
+      category: String(item.category ?? ""),
+      views: Number(item.views ?? 0) || 0,
+      favorites: Number(item.favorites ?? 0) || 0,
+      sales: Number(item.sales ?? 0) || 0,
     }
-    if (!ETSY_ACTIONS.has(input.action)) return Response.json({ error: "Acción no válida." }, { status: 400 })
+  })
+  if (!items.length || items.length > 200) return Response.json({ error: "Envía entre 1 y 200 listings." }, { status: 400 })
+  try {
     const { token, shopId } = await etsyContext()
-    const result = await applyRenewalDecision({
-      database, token, shopId,
-      input: { ...input, action: input.action as "auto_renew_off" | "auto_renew_on" | "deactivate" },
-    })
-    return Response.json({ ...result, etsyChanged: true })
+    return Response.json(await renewExpiredListings({ database: getAutomationDatabase(), token, shopId, items }))
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "No se pudo aplicar el cambio." }, { status: 502 })
+    return Response.json({ error: error instanceof Error ? error.message : "No se pudo renovar." }, { status: 502 })
   }
 }

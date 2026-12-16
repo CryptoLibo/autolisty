@@ -20,7 +20,8 @@ export type McpToolHandlers = {
   getStatus?: () => Promise<unknown> | unknown
   listFeedback?: (input: { sinceDays?: number; limit?: number }) => Promise<unknown> | unknown
   getSalesByListing?: (input: { period?: "7d" | "30d" | "90d"; limit?: number }) => Promise<unknown> | unknown
-  listExpiringListings?: (input: { days?: number }) => Promise<unknown> | unknown
+  getRenewalReview?: (input: { days?: number }) => Promise<unknown> | unknown
+  renewListings?: (input: { listingIds: number[] }) => Promise<unknown> | unknown
   viewListingImages?: (input: { productCode?: unknown; ranks?: unknown }) => Promise<{ productCode: string; images: Array<{ rank: number; mimeType: string; data: string }> }>
   saveReviewReport?: (input: Record<string, unknown>) => Promise<unknown> | unknown
   listReviewReports?: (input: { limit?: number }) => Promise<unknown> | unknown
@@ -235,15 +236,30 @@ export const MCP_TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
-    name: "list_expiring_listings",
-    title: "Listings that expire soon (renewal policy)",
+    name: "get_renewal_review",
+    title: "Listings that expire soon and expired listings (renewal policy)",
     description:
-      "Active listings that expire in the next days, plus seasonal listings out of their window, each classified with the owner's renewal policy (A winner: renew; B signals: optimize SEO and one more cycle; C no signals: let expire; D seasonal: active only in season) with views, favorites, synced sales and the reason. Read-only: the owner approves every change in Autolisty (Dashboard → Vencen este mes).",
+      "Active listings that expire in the next days and all expired listings, each classified with the owner's renewal policy (A winner: renew; B signals: optimize SEO and renew one more cycle; C no signals: do not renew; D seasonal: renew only inside its season window, e.g. Christmas/winter from November) with views, favorites, synced sales, the recommendation, the date to renew and renewNow for expired ones. The owner does not use auto-renew or deactivation. Read-only.",
     inputSchema: {
       type: "object",
-      properties: { days: { type: "integer", minimum: 7, maximum: 62, description: "Default 31." } },
+      properties: { days: { type: "integer", minimum: 7, maximum: 62, description: "Window for 'expiring soon'. Default 31." } },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "renew_listings",
+    title: "Renew expired listings",
+    description:
+      "Renew EXPIRED listings through Etsy's official API (state=active; Etsy charges its renewal fee for each). Use it ONLY when the owner explicitly approved renewing these listings in the conversation (ownerApproved=true); list them with get_renewal_review first and tell the owner how many and the fee. Listings that are not expired are skipped.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        listingIds: { type: "array", items: { type: "integer" }, minItems: 1, maxItems: 200 },
+        ownerApproved: { type: "boolean", description: "true only if the owner said yes to renewing THESE listings in the conversation." },
+      },
+      required: ["listingIds", "ownerApproved"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   {
     name: "view_listing_images",
@@ -476,9 +492,16 @@ export async function handleMcpMessage(message: unknown, tools: McpToolHandlers)
           const limit = args.limit === undefined ? undefined : Number(args.limit)
           return result(id, toolResult({ sales: await tools.getSalesByListing({ period, limit }) }))
         }
-        if (call.name === "list_expiring_listings" && tools.listExpiringListings) {
+        if (call.name === "get_renewal_review" && tools.getRenewalReview) {
           const days = args.days === undefined ? 31 : Math.max(7, Math.min(62, Math.trunc(Number(args.days)) || 31))
-          return result(id, toolResult({ renewals: await tools.listExpiringListings({ days }) }))
+          return result(id, toolResult({ renewals: await tools.getRenewalReview({ days }) }))
+        }
+        if (call.name === "renew_listings" && tools.renewListings) {
+          if (args.ownerApproved !== true) throw new Error("Renewing needs the owner's explicit approval (ownerApproved=true).")
+          const listingIds = (Array.isArray(args.listingIds) ? args.listingIds : []).map(Number)
+            .filter((value) => Number.isSafeInteger(value) && value > 0).slice(0, 200)
+          if (!listingIds.length) throw new Error("listingIds is empty.")
+          return result(id, toolResult({ renewal: await tools.renewListings({ listingIds }) }))
         }
         if (call.name === "edit_listing") {
           return result(id, toolResult({ edit: await tools.editListing(args) }))
