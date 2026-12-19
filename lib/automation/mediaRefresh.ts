@@ -101,10 +101,16 @@ export function refreshSlots(productType: ProductType, scope: MediaRefreshScope)
   return [...images, video]
 }
 
-/** Clave en R2 de un medio regenerado: carpeta propia, sin pisar los originales. */
-export function refreshR2Key(productCode: string, refreshId: string, relativePath: string) {
+/**
+ * Clave en R2 de un medio regenerado: la misma carpeta y el mismo nombre que los medios
+ * originales del listing (mockups/<código>/mockup-N.ext), sin carpetas nuevas
+ * (decisión del propietario, 19/dic/2026). Lo regenerado sustituye al original.
+ */
+export function refreshR2Key(productCode: string, _refreshId: string, relativePath: string) {
   const filename = relativePath.split("/").pop() || relativePath
-  return `mockups/${productCode}/refresh-${refreshId.slice(0, 8)}/${filename}`
+  const match = filename.match(/^(\d{1,2})(\.[a-z0-9]+)$/i)
+  if (!match) throw new Error(`Unsupported listing media file: ${relativePath}`)
+  return `mockups/${productCode}/mockup-${Number(match[1])}${match[2].toLowerCase()}`
 }
 
 /** Dónde se guarda la imagen original de Kittl: carpeta privada del listing. */
@@ -310,6 +316,16 @@ export async function applyNextMediaRefresh(deps: MediaRefreshApplyDeps) {
     if (video) {
       await deps.replaceVideo(ref, { url: deps.publicUrl(video.r2Key), name: `${job.productCode}.mp4` })
       videoReplaced = true
+    }
+
+    // Lo aplicado queda registrado como medio del listing, igual que los originales.
+    for (const file of files.values()) {
+      const position = Number(file.slotKey.split(":")[1])
+      deps.repository.registerOutputUpload(job.id, {
+        slotKey: file.slotKey, role: "LISTING_MEDIA", position, relativePath: file.relativePath, r2Key: file.r2Key,
+        contentType: file.contentType, byteSize: file.byteSize, sha256: file.sha256,
+      })
+      deps.repository.verifyOutputUpload(job.id, file.slotKey)
     }
 
     const message = `${replacedImages ? `${replacedImages} fotos` : "Fotos sin cambios"} y ${videoReplaced ? "vídeo nuevo" : "sin vídeo"} en Etsy.`

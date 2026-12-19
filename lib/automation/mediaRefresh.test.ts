@@ -17,7 +17,7 @@ describe("regeneración de medios", () => {
   it("horizontal: fotos generadas (sin las fijas) y vídeo; resto: solo vídeo", () => {
     expect(refreshSlots("horizontal_wall_art", "images_video")).toEqual([1, 12, 3, 4, 6, 7, 9, 10, 2])
     expect(refreshSlots("frame_tv_art", "video")).toEqual([2])
-    expect(refreshR2Key("LBCreaStudio-AAAAAA", "12345678-abcd", "7.jpg")).toBe("mockups/LBCreaStudio-AAAAAA/refresh-12345678/7.jpg")
+    expect(refreshR2Key("LBCreaStudio-AAAAAA", "12345678-abcd", "7.jpg")).toBe("mockups/LBCreaStudio-AAAAAA/mockup-7.jpg")
     // La original de Kittl va a la carpeta privada del listing y se usa antes que el entregable.
     expect(originalArchiveKey("LBCreaStudio-AAAAAA", "sources/x/Design.PNG")).toBe("deliverables/LBCreaStudio-AAAAAA/original.png")
     expect(refreshSourceSlots("horizontal_wall_art")).toEqual(["original:primary", "deliverable:ratio_3_2"])
@@ -66,7 +66,10 @@ describe("regeneración de medios", () => {
     // Etsy: posiciones 1,2,3,4,6,7,9,10 (5, 8 y 11 son las fijas de la tienda).
     expect(replaceImage.mock.calls.map((call) => (call as unknown as [unknown, { rank: number }])[1].rank)).toEqual([1, 2, 3, 4, 6, 7, 9, 10])
     expect((replaceImage.mock.calls[0] as unknown as [unknown, { altText: string }])[1].altText).toBe("alt 1")
-    expect(replaceVideo).toHaveBeenCalledWith(expect.anything(), { url: expect.stringContaining("/refresh-"), name: `${job.productCode}.mp4` })
+    expect(replaceVideo).toHaveBeenCalledWith(expect.anything(), { url: `https://files/mockups/${job.productCode}/mockup-2.mp4`, name: `${job.productCode}.mp4` })
     expect(refreshes.get(refresh.id)?.status).toBe("DONE")
+    // Queda como medio del listing, en su carpeta de siempre.
+    const video = repository.listJobFiles(job.id).find((file) => file.slotKey === "listing:2")
+    expect(video).toMatchObject({ r2Key: `mockups/${job.productCode}/mockup-2.mp4`, status: "VERIFIED" })
   })
 })

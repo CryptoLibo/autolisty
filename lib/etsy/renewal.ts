@@ -40,7 +40,7 @@ export const SEASONS: Season[] = [
   { name: "Pascua", words: /\b(easter)\b/i, start: [2, 15], end: [4, 10] },
   { name: "San Patricio", words: /\b(st\.? patrick|saint patrick|shamrock)\b/i, start: [2, 1], end: [3, 12] },
   { name: "4 de julio", words: /\b(4th of july|fourth of july|independence day)\b/i, start: [5, 20], end: [7, 1] },
-  { name: "Invierno", words: /\b(winter|snowy|snowman|snowfall|snow)\b/i, start: [11, 1], end: [1, 31] },
+  { name: "Invierno", words: /\b(winter|snowy|snowman|snowfall|snow(?! leopard))\b/i, start: [11, 1], end: [1, 31] },
   { name: "Otoño", words: /\b(fall|autumn|harvest|pumpkin)\b/i, start: [8, 20], end: [11, 15] },
   { name: "Primavera", words: /\b(spring)\b/i, start: [2, 20], end: [5, 15] },
 ]
