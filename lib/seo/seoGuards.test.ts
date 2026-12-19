@@ -4,6 +4,7 @@ import {
   expandTruncatedTags,
   fillDescriptionTemplate,
   researchPhrases,
+  stripNonSearchTitleWords,
   stripSubjectWordsFromTitle,
 } from "./seoGuards"
 
@@ -71,5 +72,13 @@ describe("description keywords", () => {
       "vertical_wall_art"
     )
     expect(out).toBe("✨ Vintage Cardinal Bird | Art\nthis beautiful red cardinal painting\nlooking for an antique bird print that\na high-quality winter bird print that")
+  })
+})
+
+describe("stripNonSearchTitleWords", () => {
+  it("quita adjetivos de ambiente y texto de investigación", () => {
+    expect(stripNonSearchTitleWords(["Elegant", "Airy", "Nostalgic"])).toEqual([])
+    expect(stripNonSearchTitleWords(["Nursery", "Buyers", "Searching"])).toEqual(["Nursery"])
+    expect(stripNonSearchTitleWords(["Spring", "Bird"])).toEqual(["Spring", "Bird"])
   })
 })

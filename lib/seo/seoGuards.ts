@@ -165,3 +165,17 @@ export function stripSubjectWordsFromTitle(title: string) {
   const kept = [blocks[0].trim(), ...cleaned.filter((block) => block && block !== "&")]
   return `${kept.join(", ")}${suffix}`
 }
+
+// Palabras que nadie busca en un título: adjetivos de ambiente y texto de la investigación
+// («Elegant Airy Nostalgic Decor», «Nursery Buyers Searching Decor»).
+const NON_SEARCH_TITLE_WORDS = new Set([
+  "elegant", "airy", "calm", "refined", "nostalgic", "serene", "timeless", "tranquil", "peaceful",
+  "soothing", "dreamy", "whimsical", "sophisticated", "graceful", "delicate", "subtle", "moodboard",
+  "buyer", "buyers", "searching", "search", "searches", "shopper", "shoppers", "intent", "niche",
+  "keyword", "keywords", "audience", "aesthetic", "beautiful", "perfect", "lovely", "stunning",
+  "gorgeous", "amazing", "unique", "charming", "trendy", "cute", "adorable",
+])
+
+export function stripNonSearchTitleWords(words: string[]) {
+  return words.filter((word) => !NON_SEARCH_TITLE_WORDS.has(word.toLowerCase().replace(/[^a-z]/g, "")))
+}

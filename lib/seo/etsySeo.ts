@@ -19,6 +19,7 @@ import {
   fillDescriptionTemplate,
   researchPhrases,
   stripSubjectWordsFromTitle,
+  stripNonSearchTitleWords,
 } from "./seoGuards"
 
 
@@ -546,7 +547,6 @@ function buildPrintableWallArtTitle(
   const secondary = cleanText(components.secondary_subject)
   const decorContext = cleanText(components.decor_context)
   const searchIntent = cleanText((components as any).search_intent)
-  const mood = cleanText((components as any).mood)
 
   const countWords = (value: string) =>
     value
@@ -581,7 +581,7 @@ function buildPrintableWallArtTitle(
   const decorBlock = firstSearchPhrase(
     [
       (components as any).decor_phrase,
-      [mood, decorContext].filter(Boolean).join(" "),
+      decorContext,
       searchIntent,
       secondary,
       searchPhrases,
@@ -603,9 +603,9 @@ function buildPrintableWallArtTitle(
       return !["print", "prints", "wall", "art", "decor", "digital", "download", "printable", "instant"].includes(root)
     })
 
-  let subjectWords = removeTitleLabelWords(subject.split(/\s+/).filter(Boolean))
-  let styleWords = removeTitleLabelWords(styleBlock.split(/\s+/).filter(Boolean))
-  let decorWords = removeTitleLabelWords(decorBlock.split(/\s+/).filter(Boolean))
+  let subjectWords = stripNonSearchTitleWords(removeTitleLabelWords(subject.split(/\s+/).filter(Boolean)))
+  let styleWords = stripNonSearchTitleWords(removeTitleLabelWords(styleBlock.split(/\s+/).filter(Boolean)))
+  let decorWords = stripNonSearchTitleWords(removeTitleLabelWords(decorBlock.split(/\s+/).filter(Boolean)))
 
   if (subjectWords.length === 0) subjectWords = ["Botanical"]
   if (styleWords.length === 0) styleWords = ["Modern", "Botanical"]
@@ -660,7 +660,6 @@ function buildPrintableWallArtTitle(
   const expansionPool = [
     firstSearchPhrase([secondary], 2),
     firstSearchPhrase([searchIntent], 2),
-    firstSearchPhrase([mood], 1),
   ].filter(Boolean)
 
   while (countWords(normalized) < minWords && expansionPool.length > 0) {
@@ -771,7 +770,7 @@ async function lengthenTitle(title: string, suffix: string, minTarget: number, m
           content: [{
             type: "input_text",
             text: `You lengthen Etsy listing titles. Return ONLY the new title.
-Rules: between ${minTarget} and ${maxTarget} words before the final "${suffix}" (which must stay exactly as is at the end); keep every existing block and the first block (the main search phrase) exactly as it is; add one complete, natural phrase that a buyer would really search (style, mood, room or season of the artwork), never filler like "Beautiful" or "Perfect"; never repeat a word or word root already in the title; separate blocks with a comma where the phrase needs it; Title Case.`,
+Rules: between ${minTarget} and ${maxTarget} words before the final "${suffix}" (which must stay exactly as is at the end); keep every existing block and the first block (the main search phrase) exactly as it is; add one complete, natural phrase that a buyer would really search (style, subject, room or season of the artwork), never filler or mood adjectives like "Beautiful", "Perfect", "Elegant", "Airy" or "Calm", and never words like "Buyers" or "Searching"; never repeat a word or word root already in the title; separate blocks with a comma where the phrase needs it; Title Case.`,
           }],
         },
         { role: "user", content: [{ type: "input_text", text: title }] },
@@ -1997,7 +1996,7 @@ TITLE STRATEGY
 - For wall art ratio products, build title_components as buyer-search phrases, not loose words:
   1. search_core / subject_phrase = the strongest 2-4 word visual search phrase without product terms.
   2. style_phrase = the art style or visual category that makes the piece searchable.
-  3. decor_phrase = the decor mood, room fit, or buyer intent without repeating the product term.
+  3. decor_phrase = a searched decor phrase naming the room, season, occasion or decor style (for example "Spring Bird", "Cottage Wall", "Baby Room", "Lodge Cabin Wall") without repeating the product term. Never mood adjectives (elegant, airy, calm, refined, nostalgic, serene, timeless) and never words about buyers or searching.
 - The title should read like: "[meaningful subject phrase] Print, [style phrase] Wall Art, [decor phrase] Decor | (Digital Download)" while staying inside the product_config word and character limits.
 
 PRODUCT-SPECIFIC SEO INTENT
