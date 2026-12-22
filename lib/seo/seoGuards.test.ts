@@ -4,6 +4,8 @@ import {
   expandTruncatedTags,
   fillDescriptionTemplate,
   researchPhrases,
+  dropRepeatedTitleWords,
+  hasNonSearchTitleWord,
   stripNonSearchTitleWords,
   stripSubjectWordsFromTitle,
 } from "./seoGuards"
@@ -80,5 +82,17 @@ describe("stripNonSearchTitleWords", () => {
     expect(stripNonSearchTitleWords(["Elegant", "Airy", "Nostalgic"])).toEqual([])
     expect(stripNonSearchTitleWords(["Nursery", "Buyers", "Searching"])).toEqual(["Nursery"])
     expect(stripNonSearchTitleWords(["Spring", "Bird"])).toEqual(["Spring", "Bird"])
+  })
+})
+
+describe("bloques del título", () => {
+  it("detecta texto de investigación en el título completo", () => {
+    expect(hasNonSearchTitleWord("Lily Pond Print, Vintage Botanical Wall Art, Living Room Buyers Decor | (Digital Download)")).toBe(true)
+    expect(hasNonSearchTitleWord("Lily Pond Print, Vintage Botanical Wall Art, Water Garden Decor | (Digital Download)")).toBe(false)
+  })
+  it("no repite palabras de los bloques anteriores, salvo nursery, y nunca deja el bloque vacío", () => {
+    expect(dropRepeatedTitleWords(["Vintage", "Impressionist"], ["Vintage", "Seascape"])).toEqual(["Impressionist"])
+    expect(dropRepeatedTitleWords(["Nursery", "Bunny"], ["Bunnies", "Nursery"])).toEqual(["Nursery", "Bunny"])
+    expect(dropRepeatedTitleWords(["Vintage"], ["Vintage"])).toEqual(["Vintage"])
   })
 })

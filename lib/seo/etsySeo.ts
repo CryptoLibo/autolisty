@@ -19,6 +19,8 @@ import {
   fillDescriptionTemplate,
   researchPhrases,
   stripSubjectWordsFromTitle,
+  dropRepeatedTitleWords,
+  hasNonSearchTitleWord,
   stripNonSearchTitleWords,
 } from "./seoGuards"
 
@@ -546,7 +548,6 @@ function buildPrintableWallArtTitle(
   const primary = cleanText(components.primary_subject)
   const secondary = cleanText(components.secondary_subject)
   const decorContext = cleanText(components.decor_context)
-  const searchIntent = cleanText((components as any).search_intent)
 
   const countWords = (value: string) =>
     value
@@ -564,7 +565,6 @@ function buildPrintableWallArtTitle(
       (components as any).subject_phrase,
       primary,
       searchPhrases,
-      searchIntent,
       rawLead,
     ],
     3
@@ -582,7 +582,6 @@ function buildPrintableWallArtTitle(
     [
       (components as any).decor_phrase,
       decorContext,
-      searchIntent,
       secondary,
       searchPhrases,
     ],
@@ -606,6 +605,10 @@ function buildPrintableWallArtTitle(
   let subjectWords = stripNonSearchTitleWords(removeTitleLabelWords(subject.split(/\s+/).filter(Boolean)))
   let styleWords = stripNonSearchTitleWords(removeTitleLabelWords(styleBlock.split(/\s+/).filter(Boolean)))
   let decorWords = stripNonSearchTitleWords(removeTitleLabelWords(decorBlock.split(/\s+/).filter(Boolean)))
+
+  // Sin repetir palabras entre bloques («Vintage Seascape Print, Vintage Impressionist Wall Art»).
+  styleWords = dropRepeatedTitleWords(styleWords, subjectWords)
+  decorWords = dropRepeatedTitleWords(decorWords, [...subjectWords, ...styleWords])
 
   if (subjectWords.length === 0) subjectWords = ["Botanical"]
   if (styleWords.length === 0) styleWords = ["Modern", "Botanical"]
@@ -657,25 +660,8 @@ function buildPrintableWallArtTitle(
   }
 
 
-  const expansionPool = [
-    firstSearchPhrase([secondary], 2),
-    firstSearchPhrase([searchIntent], 2),
-  ].filter(Boolean)
-
-  while (countWords(normalized) < minWords && expansionPool.length > 0) {
-    const extra = expansionPool.shift()
-    if (!extra) continue
-    const nextDecorWords = uniquePhrases([...decorWords, ...extra.split(/\s+/)]).slice(0, 3)
-    const candidate = `${subjectWords.join(" ")} ${printNoun}, ${setPhrase}${styleWords.join(" ")} Wall Art, ${nextDecorWords.join(" ")} Decor | (${suffix})`
-      .replace(/\s+/g, " ")
-      .replace(/\s+,/g, ",")
-      .trim()
-
-    if (countWords(candidate) <= maxWords && candidate.length <= maxCharacters) {
-      decorWords = nextDecorWords
-      normalized = candidate
-    }
-  }
+  // Un título corto lo completa lengthenTitle con una frase buscada. No se añaden palabras
+  // sueltas de search_intent: es prosa («Japandi Buyers Searching Decor»).
 
   // Límite de caracteres: quitar palabras de los bloques, nunca cortar el sufijo "(Digital Download)".
   while (normalized.length > maxCharacters && decorWords.length > 1) {
@@ -779,11 +765,27 @@ Rules: between ${minTarget} and ${maxTarget} words before the final "${suffix}" 
     const longer = cleanText(response.output_text || "").replace(/^["']|["']$/g, "")
     const count = longer ? titlePrefixWordCount(longer, suffix) : 0
     const firstBlock = title.split(",")[0].trim().toLowerCase()
-    if (count >= minTarget && count <= maxTarget && longer.toLowerCase().startsWith(firstBlock)) return longer
+    const maxCharacters = 140
+    if (
+      count >= minTarget && count <= maxTarget && longer.length <= maxCharacters &&
+      longer.toLowerCase().startsWith(firstBlock) && longer.endsWith(suffix) && !hasNonSearchTitleWord(longer)
+    ) return longer
   } catch (error) {
     console.warn("[seo] title lengthening failed; keeping the short title:", error instanceof Error ? error.message : error)
   }
   return title
+}
+
+/** Último paso: si tras normalizar el título queda corto, se completa con una frase buscada. */
+async function completeShortTitle(title: string, productConfig: ProductConfig) {
+  if (productConfig.normalization_rules?.title_format === "png_design_commas") return title
+  const suffix = getTitleSuffix(productConfig)
+  const suffixWords = suffix.replace(/[()|]/g, "").split(/\s+/).filter(Boolean).length
+  const minTarget = (productConfig?.title_rules?.word_rules?.min_words ?? 0) - suffixWords
+  const maxTarget = (productConfig?.title_rules?.word_rules?.max_words ?? 15) - suffixWords
+  if (!title || minTarget <= 0 || titlePrefixWordCount(title, suffix) >= minTarget) return title
+  const fullSuffix = title.endsWith(`| ${suffix}`) ? `| ${suffix}` : suffix
+  return stripSubjectWordsFromTitle(await lengthenTitle(title, fullSuffix, minTarget, maxTarget))
 }
 
 function normalizeTitle(
@@ -2267,14 +2269,14 @@ Return JSON in this exact shape:
       mediaDrafts,
     })
 
-    const polishedTitle = stripSubjectWordsFromTitle(normalizeTitle(
+    const polishedTitle = await completeShortTitle(stripSubjectWordsFromTitle(normalizeTitle(
       await fitTitleToWordLimit(polished.title, productConfig),
       productConfig,
       titleComponents,
       productConfig?.title_rules?.word_rules?.min_words ?? 13,
       productConfig?.title_rules?.word_rules?.max_words ?? 15,
       productConfig?.title_rules?.word_rules?.max_characters ?? 140
-    ))
+    )), productConfig)
 
     const finalMedia = await fillMissingAltTexts({
       productConfig,

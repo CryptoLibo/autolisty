@@ -179,3 +179,22 @@ const NON_SEARCH_TITLE_WORDS = new Set([
 export function stripNonSearchTitleWords(words: string[]) {
   return words.filter((word) => !NON_SEARCH_TITLE_WORDS.has(word.toLowerCase().replace(/[^a-z]/g, "")))
 }
+
+export function hasNonSearchTitleWord(title: string) {
+  const words = title.split(/\s+/).filter(Boolean)
+  return stripNonSearchTitleWords(words).length !== words.length
+}
+
+const titleWordRoot = (word: string) => word.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, "")
+// La intención nursery puede repetirse entre bloques: es la búsqueda principal del producto.
+const REPEATABLE_TITLE_ROOTS = new Set(["nursery", "baby", "kid"])
+
+/** Quita de un bloque las palabras que ya están en los bloques anteriores; nunca lo deja vacío. */
+export function dropRepeatedTitleWords(words: string[], previous: string[]) {
+  const seen = new Set(previous.map(titleWordRoot))
+  const kept = words.filter((word) => {
+    const root = titleWordRoot(word)
+    return REPEATABLE_TITLE_ROOTS.has(root) || !seen.has(root)
+  })
+  return kept.length > 0 ? kept : words
+}
