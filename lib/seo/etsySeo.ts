@@ -15,8 +15,11 @@ import { getPrimaryShop, getShopListing } from "@/lib/etsy/listings"
 import { normalizeProductType } from "@/lib/products"
 import { shouldGenerateEtsyAttribute } from "./attributeRules"
 import {
+  dropBrokenPhraseBlocks,
   expandTruncatedTags,
   fillDescriptionTemplate,
+  fillMissingTags,
+  repairCutTags,
   researchPhrases,
   stripSubjectWordsFromTitle,
   dropRepeatedTitleWords,
@@ -1280,7 +1283,8 @@ function buildPngDesignTitle(
       : `${prefix} PNG`
   }
 
-  prefix = sanitizePrefix(titleCase(prefix).replace(/\bPng\b/g, "PNG"))
+  const visiblePhrase = cleanText(components.visible_phrase)
+  prefix = sanitizePrefix(dropBrokenPhraseBlocks(titleCase(prefix).replace(/\bPng\b/g, "PNG"), visiblePhrase))
 
   if (!/\bPNG\b/i.test(prefix)) {
     const commaIndex = prefix.indexOf(",")
@@ -1310,7 +1314,7 @@ function buildPngDesignTitle(
     const phrase = cleanText(source)
     if (!phrase) continue
 
-    const candidate = sanitizePrefix(`${prefix}, ${titleCase(phrase)}`)
+    const candidate = sanitizePrefix(dropBrokenPhraseBlocks(`${prefix}, ${titleCase(phrase)}`, visiblePhrase))
     const candidateWords = countWords(`${candidate} ${suffix}`)
     if (
       candidateWords <= maxWords &&
@@ -2221,10 +2225,18 @@ Return JSON in this exact shape:
       productConfig?.title_rules?.word_rules?.max_characters ?? 140
     )
     const rawTags = Array.isArray(parsed.tags_13) ? parsed.tags_13.map((tag: unknown) => cleanText(tag)) : []
-    const tags = normalizeTags(
-      expandTruncatedTags(rawTags, researchPhrases(body.keywordResearch), productConfig.tag_rules.max_characters),
+    const tagPhrases = researchPhrases(body.keywordResearch)
+    const maxTagChars = productConfig.tag_rules.max_characters
+    const tags = fillMissingTags(
+      normalizeTags(
+        repairCutTags(expandTruncatedTags(rawTags, tagPhrases, maxTagChars), tagPhrases, maxTagChars),
+        productConfig.tag_rules.max_tags,
+        maxTagChars
+      ),
+      // Un PNG no es un cuadro: las frases de wall art de la investigación no le sirven.
+      productType === "png_designs" ? tagPhrases.filter((phrase) => !/\bwall (art|decor)\b/.test(phrase)) : tagPhrases,
       productConfig.tag_rules.max_tags,
-      productConfig.tag_rules.max_characters
+      maxTagChars
     )
     const keywords5 = normalizeKeywords5(parsed.description_keywords_5, titleComponents, productConfig, title)
     const description = appendListingId(

@@ -198,3 +198,97 @@ export function dropRepeatedTitleWords(words: string[], previous: string[]) {
   })
   return kept.length > 0 ? kept : words
 }
+
+const LOOSE_EDGE_WORDS = new Set([
+  "a", "an", "and", "are", "at", "be", "but", "by", "for", "from", "i", "im", "in", "is", "it", "its", "me", "my",
+  "of", "on", "or", "our", "the", "this", "to", "was", "with", "you", "your",
+])
+const phraseRoot = (word: string) =>
+  word.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]/g, "").replace(/s$/, "")
+
+/**
+ * Títulos PNG: si un bloque repite una palabra ya usada y esa palabra es parte de la frase del
+ * diseño, se quita la frase entera del bloque («Books Are My Valentine Watercolor» →
+ * «Watercolor»). Quitar solo la repetida dejaba restos sin sentido: «Are My Watercolor»,
+ * «Club Retro». El primer bloque (la búsqueda principal) no se toca.
+ */
+export function dropBrokenPhraseBlocks(prefix: string, visiblePhrase: string) {
+  const phrase = visiblePhrase.split(/\s+/).map(phraseRoot).filter(Boolean)
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  prefix.split(",").forEach((block, index) => {
+    let words = block.trim().split(/\s+/).filter(Boolean)
+    const repeats = (word: string) => seen.has(phraseRoot(word)) && !LOOSE_EDGE_WORDS.has(word.toLowerCase())
+
+    if (index > 0 && words.some(repeats)) {
+      // Tramos seguidos de 2 o más palabras que coinciden con la frase del diseño.
+      for (let start = 0; start < words.length; start++) {
+        let length = 0
+        for (let from = 0; from < phrase.length; from++) {
+          let run = 0
+          while (
+            start + run < words.length && from + run < phrase.length &&
+            phraseRoot(words[start + run]) === phrase[from + run]
+          ) run++
+          length = Math.max(length, run)
+        }
+        if (length >= 2 && words.slice(start, start + length).some(repeats)) {
+          words = [...words.slice(0, start), ...words.slice(start + length)]
+          start--
+        }
+      }
+      words = words.filter((word) => !repeats(word))
+      while (words.length && LOOSE_EDGE_WORDS.has(words[0].toLowerCase())) words.shift()
+      while (words.length && LOOSE_EDGE_WORDS.has(words[words.length - 1].toLowerCase())) words.pop()
+    }
+
+    if (words.length === 0) return
+    words.forEach((word) => seen.add(phraseRoot(word)))
+    result.push(words.join(" "))
+  })
+
+  return result.join(", ")
+}
+
+/**
+ * Etiquetas cortadas a mitad de palabra por la IA («book themed val» de «book themed valentine»,
+ * «wildflower christ» de «wildflower christian png»). Si la palabra completa cabe, se completa;
+ * si no, la etiqueta se descarta y entra la siguiente.
+ */
+export function repairCutTags(tags: string[], phrases: string[], maxChars = MAX_TAG_CHARS) {
+  const wholeWords = new Set(phrases.flatMap((phrase) => phrase.split(" ")))
+  const result: string[] = []
+  for (const tag of tags) {
+    const words = tag.toLowerCase().split(/\s+/).filter(Boolean)
+    const last = words[words.length - 1] || ""
+    let source: string[] | undefined
+    if (words.length >= 2 && !wholeWords.has(last)) {
+      source = phrases.map((phrase) => phrase.split(" ")).find((candidate) =>
+        candidate.length >= words.length &&
+        words.slice(0, -1).every((word, index) => candidate[index] === word) &&
+        candidate[words.length - 1].startsWith(last) &&
+        !/^(s|es)?$/.test(candidate[words.length - 1].slice(last.length)))
+    }
+    if (!source) {
+      result.push(tag)
+      continue
+    }
+    const complete = source.slice(0, words.length).join(" ")
+    if (complete.length <= maxChars) result.push(complete)
+  }
+  return result
+}
+
+/** Completa hasta el máximo con frases investigadas que caben y aún no están. */
+export function fillMissingTags(tags: string[], phrases: string[], maxTags: number, maxChars = MAX_TAG_CHARS) {
+  const result = [...tags]
+  const used = new Set(tags.map((tag) => tag.toLowerCase()))
+  for (const phrase of phrases) {
+    if (result.length >= maxTags) break
+    if (phrase.length > maxChars || used.has(phrase)) continue
+    used.add(phrase)
+    result.push(phrase)
+  }
+  return result
+}

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
+  dropBrokenPhraseBlocks,
   ensureCountableKeyword,
   expandTruncatedTags,
   fillDescriptionTemplate,
+  fillMissingTags,
+  repairCutTags,
   researchPhrases,
   dropRepeatedTitleWords,
   hasNonSearchTitleWord,
@@ -94,5 +97,35 @@ describe("bloques del título", () => {
     expect(dropRepeatedTitleWords(["Vintage", "Impressionist"], ["Vintage", "Seascape"])).toEqual(["Impressionist"])
     expect(dropRepeatedTitleWords(["Nursery", "Bunny"], ["Bunnies", "Nursery"])).toEqual(["Nursery", "Bunny"])
     expect(dropRepeatedTitleWords(["Vintage"], ["Vintage"])).toEqual(["Vintage"])
+  })
+})
+
+describe("dropBrokenPhraseBlocks", () => {
+  it("removes the whole design phrase when one of its words repeats", () => {
+    expect(dropBrokenPhraseBlocks("Book Lover Valentine PNG, Books Are My Valentine Watercolor Coquette Shirt Graphic, Reader Apparel", "Books Are My Valentine"))
+      .toBe("Book Lover Valentine PNG, Watercolor Coquette Shirt Graphic, Reader Apparel")
+    expect(dropBrokenPhraseBlocks("Galentines Day Shirt PNG, Galentine's Club Retro Coquette Graphic, Girls Night Apparel", "Galentine's Club Est. Feb 13"))
+      .toBe("Galentines Day Shirt PNG, Retro Coquette Graphic, Girls Night Apparel")
+  })
+  it("drops a block that was only the repeated phrase and strips loose words without a phrase", () => {
+    expect(dropBrokenPhraseBlocks("Book Lover Valentine PNG, Books Are My Valentine", "Books Are My Valentine")).toBe("Book Lover Valentine PNG")
+    expect(dropBrokenPhraseBlocks("Book Valentine PNG, Books Are My Valentine Coquette Tee", "")).toBe("Book Valentine PNG, Coquette Tee")
+  })
+  it("keeps phrases that repeat nothing", () => {
+    const title = "Wildflower Christian Shirt PNG, Grow In Grace, Floral Bible Verse Apparel"
+    expect(dropBrokenPhraseBlocks(title, "Grow in Grace 2 Peter 3:18")).toBe(title)
+  })
+})
+
+describe("repairCutTags", () => {
+  const phrases = ["wildflower christian png", "book themed valentine", "bee art print", "farm nursery prints"]
+  it("completes a word cut in half when it fits and drops it when it does not", () => {
+    expect(repairCutTags(["wildflower christ", "book themed val", "faith png"], phrases)).toEqual(["wildflower christian", "faith png"])
+  })
+  it("leaves whole words and singulars alone", () => {
+    expect(repairCutTags(["bee art", "farm nursery print"], phrases)).toEqual(["bee art", "farm nursery print"])
+  })
+  it("fills the gap with researched phrases that fit", () => {
+    expect(fillMissingTags(["faith png"], ["faith png", "a phrase that is far too long", "bee art print"], 3)).toEqual(["faith png", "bee art print"])
   })
 })
