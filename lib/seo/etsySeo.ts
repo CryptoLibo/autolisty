@@ -16,6 +16,9 @@ import { normalizeProductType } from "@/lib/products"
 import { shouldGenerateEtsyAttribute } from "./attributeRules"
 import {
   dropBrokenPhraseBlocks,
+  repeatedTitleWordCount,
+  shortenPhraseStart,
+  stripLooseEdges,
   expandTruncatedTags,
   fillDescriptionTemplate,
   fillMissingTags,
@@ -500,11 +503,12 @@ function wordRoot(word: string) {
     .replace(/s$/i, "")
 }
 
-function cleanSearchPhrase(value: string, maxWords = 4) {
-  const words = stripWallArtFormatTerms(value)
+function cleanSearchPhrase(value: string, maxWords = 4, keepWholePhrase = false) {
+  const plain = stripWallArtFormatTerms(value)
     .replace(/\(([^)]*)\)/g, " ")
     .replace(/[,:;|/]+/g, " ")
-    .replace(/\b(and|with|for|the|a|an|of|in|at)\b/gi, " ")
+  // En los títulos se conserva la frase como se busca («Under the Sea»); en el resto se quitan los nexos.
+  const words = (keepWholePhrase ? plain : plain.replace(/\b(and|with|for|the|a|an|of|in|at)\b/gi, " "))
     .split(/\s+/)
     .map((word) => normalizeWord(word))
     .filter(Boolean)
@@ -517,21 +521,21 @@ function cleanSearchPhrase(value: string, maxWords = 4) {
     if (!root || seen.has(root)) continue
     seen.add(root)
     result.push(word)
-    if (result.length >= maxWords) break
+    if (!keepWholePhrase && result.length >= maxWords) break
   }
 
-  return cleanText(result.join(" "))
+  return cleanText((keepWholePhrase ? shortenPhraseStart(result, maxWords) : result).join(" "))
 }
 
-function firstSearchPhrase(values: unknown[], maxWords = 4): string {
+function firstSearchPhrase(values: unknown[], maxWords = 4, keepWholePhrase = false): string {
   for (const value of values) {
     if (Array.isArray(value)) {
-      const nested: string = firstSearchPhrase(value, maxWords)
+      const nested: string = firstSearchPhrase(value, maxWords, keepWholePhrase)
       if (nested) return nested
       continue
     }
 
-    const phrase = cleanSearchPhrase(String(value || ""), maxWords)
+    const phrase = cleanSearchPhrase(String(value || ""), maxWords, keepWholePhrase)
     if (phrase.split(/\s+/).filter(Boolean).length >= 2) return phrase
   }
 
@@ -570,7 +574,8 @@ function buildPrintableWallArtTitle(
       searchPhrases,
       rawLead,
     ],
-    3
+    3,
+    true
   ) || "Botanical"
   const styleBlock = firstSearchPhrase(
     [
@@ -579,8 +584,14 @@ function buildPrintableWallArtTitle(
       style,
       searchPhrases,
     ],
-    3
+    3,
+    true
   ) || "Modern Botanical"
+  const requiresNurseryIntent =
+    Boolean(productConfig.title_rules?.seo_priorities?.include_nursery_intent_once) ||
+    (productConfig.title_rules?.mandatory_terms || []).some((term) =>
+      /\b(nursery|baby|kids|playroom|child)\b/i.test(term)
+    )
   const decorBlock = firstSearchPhrase(
     [
       (components as any).decor_phrase,
@@ -588,8 +599,9 @@ function buildPrintableWallArtTitle(
       secondary,
       searchPhrases,
     ],
-    3
-  ) || "Nature Decor"
+    3,
+    true
+  ) || (requiresNurseryIntent ? "Baby Room" : "Nature Decor")
 
   // Sets (Nursery Bundles): "[tema] Prints, Set of N [estilo] Wall Art, [decor] Decor".
   const isSet = productConfig.normalization_rules?.title_format === "print_set_commas"
@@ -610,24 +622,31 @@ function buildPrintableWallArtTitle(
   let decorWords = stripNonSearchTitleWords(removeTitleLabelWords(decorBlock.split(/\s+/).filter(Boolean)))
 
   // Sin repetir palabras entre bloques («Vintage Seascape Print, Vintage Impressionist Wall Art»).
-  styleWords = dropRepeatedTitleWords(styleWords, subjectWords)
-  decorWords = dropRepeatedTitleWords(decorWords, [...subjectWords, ...styleWords])
+  styleWords = stripLooseEdges(dropRepeatedTitleWords(styleWords, subjectWords))
+  decorWords = stripLooseEdges(dropRepeatedTitleWords(decorWords, [...subjectWords, ...styleWords]))
 
   if (subjectWords.length === 0) subjectWords = ["Botanical"]
   if (styleWords.length === 0) styleWords = ["Modern", "Botanical"]
   if (decorWords.length === 0) decorWords = ["Nature"]
 
-  const requiresNurseryIntent =
-    Boolean(productConfig.title_rules?.seo_priorities?.include_nursery_intent_once) ||
-    (productConfig.title_rules?.mandatory_terms || []).some((term) =>
-      /\b(nursery|baby|kids|playroom|child)\b/i.test(term)
-    )
-  const hasNurseryIntent = decorWords.some((word) =>
-    ["nursery", "baby", "kid", "kids", "playroom", "child"].includes(wordRoot(word))
-  )
+  const NURSERY_ROOTS = ["nursery", "baby", "kid", "kids", "playroom", "child"]
+  const subjectHasNursery = subjectWords.some((word) => wordRoot(word) === "nursery")
+  // «Bear Nursery Print, …, Nursery Decor»: si el sujeto ya dice Nursery, el decor no lo repite.
+  if (subjectHasNursery) {
+    decorWords = decorWords.filter((word) => wordRoot(word) !== "nursery")
+    if (decorWords.length === 0) decorWords = isSet ? ["Baby"] : ["Baby", "Room"]
+  }
+  const hasNurseryIntent = subjectHasNursery || decorWords.some((word) => NURSERY_ROOTS.includes(wordRoot(word)))
 
   if (requiresNurseryIntent && !hasNurseryIntent) {
     decorWords = ["Nursery", ...decorWords].slice(0, 3)
+  }
+
+  // Al acortar el decor de nursery se conserva la palabra de la habitación («Baby Room» → «Baby»).
+  const shortenDecor = () => {
+    const next = shortenPhraseStart(decorWords, decorWords.length - 1)
+    const nurseryWord = decorWords.find((word) => NURSERY_ROOTS.includes(wordRoot(word)))
+    return next.length === 1 && nurseryWord ? [nurseryWord] : next
   }
 
   const buildCandidate = () =>
@@ -639,26 +658,26 @@ function buildPrintableWallArtTitle(
   let normalized = buildCandidate()
 
   while (countWords(normalized) > maxWords && decorWords.length > 2) {
-    decorWords = decorWords.slice(0, -1)
+    decorWords = shortenDecor()
     normalized = buildCandidate()
   }
 
   while (countWords(normalized) > maxWords && styleWords.length > 2) {
-    styleWords = styleWords.slice(0, -1)
+    styleWords = shortenPhraseStart(styleWords, styleWords.length - 1)
     normalized = buildCandidate()
   }
 
   // Sets (antes de recortar el tema): «Set of 3» ocupa 3 palabras; el estilo y el decor pueden quedar en una palabra.
   while (isSet && countWords(normalized) > maxWords && decorWords.length > 1) {
-    decorWords = decorWords.slice(0, -1)
+    decorWords = shortenDecor()
     normalized = buildCandidate()
   }
   while (isSet && countWords(normalized) > maxWords && styleWords.length > 1) {
-    styleWords = styleWords.slice(0, -1)
+    styleWords = shortenPhraseStart(styleWords, styleWords.length - 1)
     normalized = buildCandidate()
   }
   while (countWords(normalized) > maxWords && subjectWords.length > 2) {
-    subjectWords = subjectWords.slice(0, -1)
+    subjectWords = shortenPhraseStart(subjectWords, subjectWords.length - 1)
     normalized = buildCandidate()
   }
 
@@ -668,15 +687,15 @@ function buildPrintableWallArtTitle(
 
   // Límite de caracteres: quitar palabras de los bloques, nunca cortar el sufijo "(Digital Download)".
   while (normalized.length > maxCharacters && decorWords.length > 1) {
-    decorWords = decorWords.slice(0, -1)
+    decorWords = shortenDecor()
     normalized = buildCandidate()
   }
   while (normalized.length > maxCharacters && styleWords.length > 1) {
-    styleWords = styleWords.slice(0, -1)
+    styleWords = shortenPhraseStart(styleWords, styleWords.length - 1)
     normalized = buildCandidate()
   }
   while (normalized.length > maxCharacters && subjectWords.length > 2) {
-    subjectWords = subjectWords.slice(0, -1)
+    subjectWords = shortenPhraseStart(subjectWords, subjectWords.length - 1)
     normalized = buildCandidate()
   }
 
@@ -771,7 +790,8 @@ Rules: between ${minTarget} and ${maxTarget} words before the final "${suffix}" 
     const maxCharacters = 140
     if (
       count >= minTarget && count <= maxTarget && longer.length <= maxCharacters &&
-      longer.toLowerCase().startsWith(firstBlock) && longer.endsWith(suffix) && !hasNonSearchTitleWord(longer)
+      longer.toLowerCase().startsWith(firstBlock) && longer.endsWith(suffix) && !hasNonSearchTitleWord(longer) &&
+      repeatedTitleWordCount(longer) <= repeatedTitleWordCount(title)
     ) return longer
   } catch (error) {
     console.warn("[seo] title lengthening failed; keeping the short title:", error instanceof Error ? error.message : error)
@@ -787,7 +807,9 @@ async function completeShortTitle(title: string, productConfig: ProductConfig) {
   const minTarget = (productConfig?.title_rules?.word_rules?.min_words ?? 0) - suffixWords
   const maxTarget = (productConfig?.title_rules?.word_rules?.max_words ?? 15) - suffixWords
   if (!title || minTarget <= 0 || titlePrefixWordCount(title, suffix) >= minTarget) return title
-  const fullSuffix = title.endsWith(`| ${suffix}`) ? `| ${suffix}` : suffix
+  // El título ya lleva «| (Digital Download)» aunque la configuración diga «Digital Download»:
+  // se exige el final real para que la IA no pierda el «|» ni los paréntesis.
+  const fullSuffix = title.match(/\|\s*\(?digital download\)?\s*$/i)?.[0] ?? suffix
   return stripSubjectWordsFromTitle(await lengthenTitle(title, fullSuffix, minTarget, maxTarget))
 }
 

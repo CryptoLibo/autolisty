@@ -292,3 +292,34 @@ export function fillMissingTags(tags: string[], phrases: string[], maxTags: numb
   }
   return result
 }
+
+const DANGLING_PREPOSITIONS = new Set(["under", "over", "above", "below", "behind", "between", "beside", "into"])
+const isLoose = (word: string) => LOOSE_EDGE_WORDS.has(word.toLowerCase())
+
+/** Quita artículos y preposiciones que quedan sueltos al principio o al final de un bloque. */
+export function stripLooseEdges(words: string[]) {
+  const result = [...words]
+  while (result.length && isLoose(result[0])) result.shift()
+  while (
+    result.length &&
+    (isLoose(result[result.length - 1]) || DANGLING_PREPOSITIONS.has(result[result.length - 1].toLowerCase()))
+  ) result.pop()
+  return result
+}
+
+/**
+ * Acorta una frase quitando palabras del principio: en inglés el núcleo va al final.
+ * «Vintage Dutch Still Life» → «Dutch Still Life» (antes «Vintage Dutch Still»),
+ * «Watercolor Storybook Under the Sea» → «Under the Sea» (antes «Watercolor Storybook Under»).
+ */
+export function shortenPhraseStart(words: string[], maxWords: number) {
+  let result = stripLooseEdges(words)
+  while (result.length > Math.max(1, maxWords)) result = stripLooseEdges(result.slice(1))
+  return result
+}
+
+/** Cuántas palabras con contenido se repiten en un título («Bear Nursery Print, Nursery Decor» → 1). */
+export function repeatedTitleWordCount(title: string) {
+  const roots = title.split(/\s+/).filter((word) => word && !isLoose(word)).map(titleWordRoot).filter(Boolean)
+  return roots.length - new Set(roots).size
+}

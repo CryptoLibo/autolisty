@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  repeatedTitleWordCount,
+  shortenPhraseStart,
+  stripLooseEdges,
   dropBrokenPhraseBlocks,
   ensureCountableKeyword,
   expandTruncatedTags,
@@ -127,5 +130,23 @@ describe("repairCutTags", () => {
   })
   it("fills the gap with researched phrases that fit", () => {
     expect(fillMissingTags(["faith png"], ["faith png", "a phrase that is far too long", "bee art print"], 3)).toEqual(["faith png", "bee art print"])
+  })
+})
+
+describe("shortenPhraseStart", () => {
+  it("keeps the end of the phrase, where the searched noun is", () => {
+    expect(shortenPhraseStart("Vintage Dutch Still Life".split(" "), 3).join(" ")).toBe("Dutch Still Life")
+    expect(shortenPhraseStart("Watercolor Storybook Under the Sea".split(" "), 3).join(" ")).toBe("Under the Sea")
+  })
+  it("never leaves loose words at the edges", () => {
+    expect(shortenPhraseStart("Under the Sea".split(" "), 2).join(" ")).toBe("Sea")
+    expect(stripLooseEdges("Watercolor Under the".split(" "))).toEqual(["Watercolor"])
+  })
+})
+
+describe("repeatedTitleWordCount", () => {
+  it("counts repeated content words and ignores articles", () => {
+    expect(repeatedTitleWordCount("Bear Nursery Print, Vintage Storybook Wall Art, Nursery Decor")).toBe(1)
+    expect(repeatedTitleWordCount("Whale Nursery Print, Under the Sea Art, Baby Room Decor of the Ocean")).toBe(0)
   })
 })
