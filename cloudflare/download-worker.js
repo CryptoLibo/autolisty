@@ -2,7 +2,8 @@
 //
 // Sirve los entregables de cada listing desde R2.
 // Rutas: /artwork/<código>, /instructions/<código>, /printable/<proporción>/<código>,
-//        /bundle/<1|2|3>/<código> (ZIP de un diseño de un set).
+//        /bundle/<1|2|3>/<código> (ZIP de un diseño de un set),
+//        /set/<archivo>/<código> (bundles grandes: all-2x3, print-01, letter-A…).
 // - Códigos con marca deliverables/<código>/.signed (todos los de Automation y los
 //   PDF regenerados): SOLO con la firma correcta (?k=...). La firma es
 //   HMAC-SHA256 del código con DOWNLOAD_LINK_SECRET (el mismo valor que en el
@@ -36,6 +37,9 @@ const BUNDLE_FILES = {
   "2": "Nursery-Print-2.zip",
   "3": "Nursery-Print-3.zip",
 }
+
+// Bundles grandes: /set/<archivo>/<código> → deliverables/<código>/set/<archivo>.zip
+const SET_FILE_PATTERN = /^(all-(2x3|3x4|4x5|11x14|iso)|print-\d{2,3}|letter-[A-Z])$/
 
 function base64url(bytes) {
   let binary = ""
@@ -105,7 +109,7 @@ export default {
     const url = new URL(request.url)
     const parts = url.pathname.split("/").filter(Boolean)
     const kind = parts[0]
-    const code = kind === "printable" || kind === "bundle" ? parts[2] : parts[1]
+    const code = kind === "printable" || kind === "bundle" || kind === "set" ? parts[2] : parts[1]
 
     if (!code || !CODE_PATTERN.test(code)) {
       return new Response("Invalid request", { status: 400 })
@@ -130,6 +134,9 @@ export default {
       const filename = BUNDLE_FILES[parts[1]]
       if (!filename) return new Response("Invalid design number", { status: 400 })
       found = await findFirst(env, [`deliverables/${code}/${filename}`])
+    } else if (kind === "set") {
+      if (!SET_FILE_PATTERN.test(parts[1])) return new Response("Invalid file", { status: 400 })
+      found = await findFirst(env, [`deliverables/${code}/set/${parts[1]}.zip`])
     } else {
       return new Response("Invalid request", { status: 400 })
     }
